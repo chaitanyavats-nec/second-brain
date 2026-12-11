@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Habit, Task, taskLinks } from '@/lib/types'
 import { TaskCheck, TaskStar } from './TaskControls'
+import { notePreview } from '@/lib/notes'
 import { relLabel, todayISO, daysBetween } from '@/lib/dates'
 import { planTask, toggleHabit } from '@/app/actions'
 
@@ -28,7 +29,7 @@ export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: 
         <div className="truncate">
           {task.reminder && <Icon name="bell" className="faint" />} {task.title}
         </div>
-        {task.notes && <div className="small faint truncate">{task.notes}</div>}
+        {task.notes && <div className="small faint truncate">{notePreview(task.notes)}</div>}
         {(task.waitingOn || task.time || links.length > 0) && (
           <div className="small muted task-meta">
             {task.time && <span>{task.time} </span>}

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { apiAuthorized } from '@/lib/auth'
 import { mutate } from '@/lib/db'
 import { addDays, nowHourMinute, todayISO } from '@/lib/dates'
-import { giftsToOrder, habitActiveToday, logStatus, reachOut, topThree } from '@/lib/logic'
+import { giftsToOrder, habitActiveToday, logStatus, reachOut, topThree, syncEventSteps } from '@/lib/logic'
 import { sendPush, pushEnabled } from '@/lib/push'
 
 export const dynamic = 'force-dynamic'
@@ -28,6 +28,7 @@ export async function GET(req: Request) {
 
   const sent = await mutate(async (db) => {
     const log: string[] = []
+    syncEventSteps(db, today) // roll yearly events over and create steps as they come near
     const already = (k: string) => db.settings.sentNudges.includes(k)
     const mark = (k: string) => db.settings.sentNudges.push(k)
 

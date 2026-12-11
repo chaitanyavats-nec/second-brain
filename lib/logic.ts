@@ -99,8 +99,11 @@ export function applyItems(db: DB, items: ParsedItem[], today = todayISO()): str
       }
       case 'event': {
         const p = i.personName ? ensurePerson(db, i.personName, today) : undefined
+        const tpl = templateFor(i.title)
+        const evId = newId('e_')
         db.events.push({
-          id: newId('e_'),
+          id: evId,
+          steps: p && tpl !== 'other' ? STEP_TEMPLATES[tpl].map((st) => ({ ...st, id: newId('st_') })) : undefined,
           personId: p?.id,
           title: i.title,
           date: i.date,
@@ -109,6 +112,7 @@ export function applyItems(db: DB, items: ParsedItem[], today = todayISO()): str
           gift: i.giftIdea ? { idea: i.giftIdea, stage: 'idea' } : undefined,
           createdAt: nowStamp(),
         })
+        syncEventSteps(db, today, evId)
         if (p && /birthday/i.test(i.title) && !p.birthday) p.birthday = `--${i.date.slice(5)}`
         if (p && i.giftIdea) addPersonNote(db, p, 'Wishlist', i.giftIdea, today)
         break
@@ -325,4 +329,73 @@ export function reachOut(db: DB, today: string): { person: Person; days: number;
     .map((p) => ({ person: p, days: p.lastTalked ? daysBetween(p.lastTalked, today) : 999, goal: p.contactGoalDays! }))
     .filter((x) => x.days >= x.goal)
     .sort((a, b) => b.days - b.goal - (a.days - a.goal))
+}
+
+// ---------------- event steps → tasks ----------------
+
+export const STEP_TEMPLATES: Record<string, { title: string; daysBefore: number; time?: string }[]> = {
+  birthday: [
+    { title: 'Decide the gift', daysBefore: 14 },
+    { title: 'Plan the wish or call', daysBefore: 1 },
+    { title: 'Wish them', daysBefore: 0, time: '09:00' },
+  ],
+  anniversary: [
+    { title: 'Book dinner', daysBefore: 10 },
+    { title: 'Wish them', daysBefore: 0, time: '09:00' },
+  ],
+  other: [{ title: 'Get ready', daysBefore: 1, time: '19:00' }],
+}
+
+export function templateFor(title: string): string {
+  if (/birthday|bday/i.test(title)) return 'birthday'
+  if (/anniversary/i.test(title)) return 'anniversary'
+  return 'other'
+}
+
+/**
+ * Turns each event's steps into real tasks for its next occurrence, so they show in
+ * agenda and lists and can carry reminders. One task per step per occurrence (stepKey).
+ * Yearly events roll over once the day has passed. Open tasks for steps that were
+ * removed or changed are rebuilt; finished ones are left alone.
+ */
+export function syncEventSteps(db: DB, today = todayISO(), onlyEventId?: string) {
+  for (const e of db.events) {
+    if (onlyEventId && e.id !== onlyEventId) continue
+    const occ = nextOccurrence(e.date, e.yearly, today)
+    if (!e.yearly && occ < today) continue
+    if (daysBetween(today, occ) > 120) continue // make them when they're near
+    const steps = e.steps || []
+    const person = db.people.find((p) => p.id === e.personId)
+    const wanted = new Map(steps.map((st) => [`${e.id}:${st.id}:${occ}`, st]))
+    // drop open tasks for this occurrence whose step is gone or changed
+    db.tasks = db.tasks.filter((t) => {
+      if (t.eventId !== e.id || t.status === 'done' || !t.stepKey?.endsWith(`:${occ}`)) return true
+      const st = wanted.get(t.stepKey)
+      if (!st) return false
+      const planned = addDays(occ, -st.daysBefore)
+      return t.planned === planned && (t.time || '') === (st.time || '') && t.title === stepTitle(st.title, e, person)
+    })
+    for (const [key, st] of wanted) {
+      if (db.tasks.some((t) => t.stepKey === key)) continue
+      db.tasks.push({
+        id: newId('t_'),
+        title: stepTitle(st.title, e, person),
+        area: 'personal',
+        status: 'todo',
+        planned: addDays(occ, -st.daysBefore),
+        time: st.time || undefined,
+        reminder: st.time ? true : undefined,
+        personId: e.personId,
+        eventId: e.id,
+        stepKey: key,
+        createdAt: nowStamp(),
+      })
+    }
+  }
+}
+
+function stepTitle(step: string, e: PersonEvent, person?: Person) {
+  const who = person ? person.name.split(' ')[0] : ''
+  const what = who && /birthday|anniversary/i.test(e.title) ? `${who}'s ${e.title.replace(/^.*?'s\s+/i, '').toLowerCase()}` : e.title
+  return `${step} · ${what}`
 }

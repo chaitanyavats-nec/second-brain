@@ -2,10 +2,14 @@ import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { addDays, daysBetween, monthKey, prettyDate, relLabel, startOfWeek, todayISO, weekdayShort } from '@/lib/dates'
 import { agendaFor, dayLoad, habitActiveToday, habitDueOn, habitStreak, logStatus, weekDoneCount } from '@/lib/logic'
-import { DB, Habit, Project, taskLinks } from '@/lib/types'
+import { DB, Habit, Project, taskGroupIds, taskLinks } from '@/lib/types'
 import { DateInput, SaveButton } from '@/components/TaskControls'
+import { GroupPicker, PersonPicker } from '@/components/Pickers'
+import { NoteEditor } from '@/components/Notes'
+import TaskNotes from '@/components/TaskNotes'
+import { groupOptions, personOptions } from '@/lib/options'
 import { HabitButton, Icon, TaskRow } from '@/components/ui'
-import { addTask, addTaskGroup, clearDone, moveTask, archiveHabit, archiveProject, saveHabit, saveProject, toggleHabit, updateTask, deleteTask } from '../actions'
+import { convertToTrip, addTask, addTaskGroup, clearDone, moveTask, archiveHabit, archiveProject, saveHabit, saveProject, toggleHabit, updateTask, deleteTask } from '../actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -307,6 +311,11 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
             <summary>
               <TaskRow task={t} today={today} showPlan />
             </summary>
+            {t.notes && (
+              <div className="task-notes">
+                <TaskNotes id={t.id} text={t.notes} />
+              </div>
+            )}
             <form action={updateTask} className="form-grid" style={{ padding: '4px 12px 12px' }}>
               <input type="hidden" name="id" value={t.id} />
               <label className="field full">
@@ -336,25 +345,22 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
                 Waiting on
                 <input type="text" name="waitingOn" defaultValue={t.waitingOn || ''} />
               </label>
-              <label className="field">
-                Project
-                <select name="projectId" defaultValue={t.projectId || ''}>
-                  <option value="">None</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {groupLabel(db, p)}
-                    </option>
-                  ))}
-                </select>
+              <div className="field full">
+                Groups
+                <GroupPicker options={groupOptions(db)} selected={taskGroupIds(t)} />
+              </div>
+              <label className="field full">
+                For someone
+                <PersonPicker options={personOptions(db)} defaultValue={t.personId || ''} />
               </label>
               <label className="field full">
                 Links, one per line
                 <textarea name="links" defaultValue={taskLinks(t).join('\n')} rows={2} inputMode="url" placeholder="figma.com/…" />
               </label>
-              <label className="field full">
+              <div className="field full">
                 Notes
-                <textarea name="notes" defaultValue={t.notes || ''} rows={2} />
-              </label>
+                <NoteEditor name="notes" defaultValue={t.notes || ''} rows={3} />
+              </div>
               <SaveButton savedText="Task saved" />
               <button className="btn ghost danger" formAction={deleteTask}>
                 Delete
@@ -394,27 +400,13 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
             Waiting on
             <input type="text" name="waitingOn" placeholder="Client" />
           </label>
-          <label className="field">
-            Group
-            <select name="projectId" defaultValue="">
-              <option value="">None</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {groupLabel(db, p)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
+          <div className="field full">
+            Groups
+            <GroupPicker options={groupOptions(db)} />
+          </div>
+          <label className="field full">
             For someone
-            <select name="personId" defaultValue="">
-              <option value="">No one</option>
-              {db.people.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <PersonPicker options={personOptions(db)} />
           </label>
           <label className="field full">
             Links, one per line
@@ -428,11 +420,11 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
       <div className="stack">
         {projects.map((p) => {
           const stale = daysBetween(p.updatedAt.slice(0, 10), today)
-          const open = db.tasks.filter((t) => t.projectId === p.id && t.status !== 'done').length
+          const open = db.tasks.filter((t) => taskGroupIds(t).includes(p.id) && t.status !== 'done').length
           return (
             <details key={p.id} className="card">
               <summary className="disclosure" style={{ alignItems: 'flex-start' }}>
-                <span className={`bar ${p.area}`} style={{ alignSelf: 'stretch', borderRadius: 0 }} />
+                <span className={`dot-mark ${p.area}`} style={{ marginTop: 5 }} />
                 <div className="grow">
                   <div className="row">
                     <b className="grow truncate">{p.name}</b>
@@ -515,33 +507,27 @@ function groupLabel(db: DB, g: Project) {
 function Groups({ db, today }: { db: DB; today: string }) {
   const groups = db.projects.filter((p) => !p.archived)
   const live = new Set(groups.map((g) => g.id)) // tasks in archived or deleted groups fall back to No group
-  const home = (t: { projectId?: string }) => (live.has(t.projectId || '') ? t.projectId! : '')
+  const homes = (t: Parameters<typeof taskGroupIds>[0]) => {
+    const g = taskGroupIds(t).filter((id) => live.has(id))
+    return g.length ? g : ['']
+  }
   const top = groups.filter((g) => !g.parentId || !live.has(g.parentId))
   const subsOf = (id: string) => groups.filter((g) => g.parentId === id)
-  const options = groups
-    .map((g) => ({ id: g.id, label: groupLabel(db, g) }))
-    .sort((a, b) => a.label.localeCompare(b.label))
 
   const TaskList = ({ groupId }: { groupId: string }) => (
     <>
       {db.tasks
-        .filter((t) => home(t) === groupId && t.status !== 'done')
+        .filter((t) => homes(t).includes(groupId) && t.status !== 'done')
         .map((t) => (
           <details key={t.id}>
             <summary>
               <TaskRow task={t} today={today} showPlan />
             </summary>
-            <form action={moveTask} className="row" style={{ padding: '0 12px 10px' }}>
+            <form action={moveTask} className="stack" style={{ padding: '0 12px 12px' }}>
               <input type="hidden" name="id" value={t.id} />
-              <select name="projectId" defaultValue={t.projectId || ''} aria-label="Move to group">
-                <option value="">No group</option>
-                {options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              <SaveButton className="btn small" savedText="Moved">Move</SaveButton>
+              <span className="small muted">In groups</span>
+              <GroupPicker options={groupOptions(db)} selected={taskGroupIds(t)} />
+              <SaveButton className="btn small" savedText="Groups updated">Update groups</SaveButton>
             </form>
           </details>
         ))}
@@ -559,11 +545,11 @@ function Groups({ db, today }: { db: DB; today: string }) {
   )
 
   const counts = (ids: string[]) => {
-    const all = db.tasks.filter((t) => ids.includes(home(t)))
+    const all = db.tasks.filter((t) => homes(t).some((h) => ids.includes(h)))
     return { all: all.length, done: all.filter((t) => t.status === 'done').length }
   }
 
-  const ungrouped = db.tasks.filter((t) => home(t) === '')
+  const ungrouped = db.tasks.filter((t) => homes(t)[0] === '')
 
   return (
     <div className="stack" style={{ marginTop: 12 }}>
@@ -573,11 +559,24 @@ function Groups({ db, today }: { db: DB; today: string }) {
         return (
           <section key={g.id} className="list">
             <div className="group-head">
-              <span className={`dot-mark ${g.area}`} />
+              {g.kind === 'trip' ? <Icon name="plane" className="faint" /> : <span className={`dot-mark ${g.area}`} />}
               <b className="truncate">{g.name}</b>
               <span className="small muted">
                 {c.done}/{c.all}
               </span>
+              {g.kind === 'trip' ? (
+                <Link href={`/trips/${g.id}`} className="btn small">
+                  Open trip
+                </Link>
+              ) : (
+                <form action={convertToTrip}>
+                  <input type="hidden" name="id" value={g.id} />
+                  <input type="hidden" name="open" value="1" />
+                  <button className="icon-btn" title="Turn into a trip" aria-label={`Turn ${g.name} into a trip`}>
+                    <Icon name="plane-departure" />
+                  </button>
+                </form>
+              )}
               {c.done > 0 && (
                 <form action={clearDone}>
                   <input type="hidden" name="projectId" value={g.id} />
@@ -651,6 +650,9 @@ function Groups({ db, today }: { db: DB; today: string }) {
           <option value="work">Work</option>
         </select>
         <SaveButton className="btn primary small" savedText="Group created">Create</SaveButton>
+        <Link href="/trips" className="small muted full-row">
+          <Icon name="plane" /> Planning a trip? Create it in Trips
+        </Link>
       </form>
     </div>
   )

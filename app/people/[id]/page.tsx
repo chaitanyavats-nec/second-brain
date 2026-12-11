@@ -6,6 +6,8 @@ import { addDays, daysBetween, nextOccurrence, prettyDate, relLabel, todayISO } 
 import { renderMarkdown } from '@/lib/markdown'
 import { Icon, Ring, TaskRow, initials } from '@/components/ui'
 import PersonNote from '@/components/PersonNote'
+import EventFields from '@/components/EventFields'
+import { NoteEditor } from '@/components/Notes'
 import GiftPlanner from '@/components/GiftPlanner'
 import { addPersonLink, addTask, addToList, removeFromList, removePersonLink, deleteEvent, deletePerson, restoreVersion, saveEvent, saveRawMd, setGiftStage, setOwe, talkedToday, updatePerson } from '../../actions'
 import { GiftStage } from '@/lib/types'
@@ -194,7 +196,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         {events.length === 0 && <div className="empty">No events yet. Add a birthday below.</div>}
         {events.map(({ e, on }) => (
           <div key={e.id} className="item" style={{ alignItems: 'flex-start' }}>
-            <Icon name={e.gift ? 'gift' : 'cake'} />
+            <Icon name={e.gift ? 'gift' : /birthday/i.test(e.title) ? 'cake' : 'calendar-event'} />
             <div className="grow">
               <div className="row">
                 <span className="grow truncate">{e.title}</span>
@@ -215,9 +217,25 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                     ))}
                   </div>
                 </>
-              ) : (
-                <div className="small muted">No gift picked yet</div>
+              ) : null}
+              {(e.steps || []).length > 0 && (
+                <ul className="step-list">
+                  {[...(e.steps || [])]
+                    .sort((a, b) => b.daysBefore - a.daysBefore)
+                    .map((st) => {
+                      const t = db.tasks.find((x) => x.stepKey === `${e.id}:${st.id}:${on}`)
+                      const done = t?.status === 'done'
+                      return (
+                        <li key={st.id} className={done ? 'done' : ''}>
+                          <Icon name={done ? 'circle-check' : st.time ? 'bell' : 'circle'} />
+                          {st.title} · {relLabel(addDays(on, -st.daysBefore), today)}
+                          {st.time ? ` ${st.time}` : ''}
+                        </li>
+                      )
+                    })}
+                </ul>
               )}
+              {!e.gift && !(e.steps || []).length && <div className="small muted">No gift or steps yet. Edit to add some.</div>}
               <details style={{ marginTop: 6 }}>
                 <summary className="small muted">Edit</summary>
                 <form action={saveEvent} className="form-grid" style={{ marginTop: 8 }}>
@@ -231,17 +249,10 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                     Date
                     <input type="date" name="date" defaultValue={on} />
                   </label>
-                  <label className="field">
-                    Order days before
-                    <input type="number" name="leadDays" defaultValue={e.leadDays} min={0} />
-                  </label>
-                  <label className="field full">
-                    Gift idea
-                    <input type="text" name="giftIdea" defaultValue={e.gift?.idea || ''} />
-                  </label>
-                  <label className="row small full">
+                  <label className="row small">
                     <input type="checkbox" name="yearly" defaultChecked={e.yearly} /> Every year
                   </label>
+                  <EventFields title={e.title} gift={e.gift} leadDays={e.leadDays} steps={e.steps || []} />
                   <SaveButton className="btn primary" savedText="Saved">Save</SaveButton>
                 </form>
                 <form action={deleteEvent} style={{ marginTop: 6 }}>
@@ -268,17 +279,10 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
             Date
             <input type="date" name="date" required />
           </label>
-          <label className="field">
-            Order days before
-            <input type="number" name="leadDays" defaultValue={7} min={0} />
-          </label>
-          <label className="field full">
-            Gift idea (optional)
-            <input type="text" name="giftIdea" />
-          </label>
-          <label className="row small full">
+          <label className="row small">
             <input type="checkbox" name="yearly" defaultChecked /> Every year
           </label>
+          <EventFields title={events.some(({ e }) => /birthday/i.test(e.title)) ? '' : 'birthday'} />
           <SaveButton className="btn primary" savedText="Added">Add</SaveButton>
         </form>
       </details>
@@ -308,7 +312,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         </summary>
         <form action={saveRawMd} className="disclosure-body stack">
           <input type="hidden" name="id" value={p.id} />
-          <textarea name="md" defaultValue={p.notesMd} rows={16} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} />
+          <NoteEditor name="md" defaultValue={p.notesMd} rows={16} />
           <SaveButton className="btn primary" savedText="Saved">Save file</SaveButton>
         </form>
       </details>

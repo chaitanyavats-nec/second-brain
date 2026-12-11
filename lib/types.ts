@@ -23,6 +23,13 @@ export interface Link {
   url: string
 }
 
+export interface EventStep {
+  id: string
+  title: string
+  daysBefore: number // 0 = on the day
+  time?: string // HH:MM; with a time the task becomes a reminder
+}
+
 export type GiftStage = 'idea' | 'ordered' | 'delivered' | 'given'
 
 export interface PersonEvent {
@@ -33,6 +40,7 @@ export interface PersonEvent {
   yearly: boolean
   leadDays: number // order the gift this many days before
   gift?: { idea: string; stage: GiftStage }
+  steps?: EventStep[] // things to do before or on the day, each its own task
   createdAt: string
 }
 
@@ -47,7 +55,10 @@ export interface Task {
   planned?: string // the day you intend to do it
   time?: string // HH:MM, optional
   pinned?: boolean // forced into today's top 3
-  projectId?: string // the task group it belongs to
+  projectId?: string // first group, kept for older data
+  projectIds?: string[] // every group the task is in
+  eventId?: string // created from a step of this event
+  stepKey?: string // eventId:stepId:occurrence date, so a step makes one task per occurrence
   personId?: string // who the task is about
   notes?: string
   link?: string // older single link, kept for existing data
@@ -69,6 +80,28 @@ export interface Project {
   archived?: boolean
   color?: string
   parentId?: string // set on a subgroup: the group it sits inside
+  kind?: 'group' | 'trip'
+  // trip fields
+  destination?: string
+  startDate?: string
+  endDate?: string
+  itinerary?: ItineraryItem[]
+  checklist?: ChecklistItem[] // prerequisites: documents, bookings, packing
+  notes?: string
+}
+
+export interface ItineraryItem {
+  id: string
+  date?: string
+  time?: string
+  text: string
+  place?: string
+}
+
+export interface ChecklistItem {
+  id: string
+  text: string
+  done: boolean
 }
 
 export type HabitTarget =
@@ -170,4 +203,9 @@ export function emptyDb(): DB {
 /** All links on a task, old single-link field included. */
 export function taskLinks(t: Task): string[] {
   return [...new Set([...(t.links || []), ...(t.link ? [t.link] : [])])]
+}
+
+/** Every group a task belongs to. */
+export function taskGroupIds(t: Task): string[] {
+  return [...new Set([...(t.projectIds || []), ...(t.projectId ? [t.projectId] : [])])]
 }

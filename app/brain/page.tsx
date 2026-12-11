@@ -7,6 +7,7 @@ import { pushEnabled, vapidPublicKey } from '@/lib/push'
 import { bulletText } from '@/lib/personmd'
 import { Icon } from '@/components/ui'
 import AskBrain from '@/components/AskBrain'
+import { NoteView } from '@/components/Notes'
 import PushManager from '@/components/PushManager'
 import { addIdea, completeReview, deleteIdea, loadDemoData, rateIdea } from '../actions'
 
@@ -164,7 +165,7 @@ export default async function BrainPage({ searchParams }: { searchParams: Promis
           <div key={i.id} className="item" style={{ alignItems: 'flex-start' }}>
             <Icon name={i.kind === 'note' ? 'note' : 'bulb'} className="muted" />
             <div className="grow">
-              <div>{i.text}</div>
+              <NoteView text={i.text} />
               <div className="row wrap small" style={{ marginTop: 6 }}>
                 <span className="muted">Worth it?</span>
                 {(['yes', 'maybe', 'no'] as const).map((v) => (

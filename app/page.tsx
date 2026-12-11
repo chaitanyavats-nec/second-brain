@@ -46,6 +46,9 @@ export default async function Home() {
             <Link href="/plan?view=tasks&f=groups" className="chip">
               <Icon name="folders" /> Groups
             </Link>
+            <Link href="/trips" className="chip">
+              <Icon name="plane" /> Trips
+            </Link>
             <Link href="/plan?view=tasks&f=done" className="chip">
               <Icon name="circle-check" /> Done <span className="faint">{doneToday} today</span>
             </Link>
@@ -79,6 +82,33 @@ export default async function Home() {
           </div>
         </div>
       )}
+
+      {(() => {
+        const next = db.projects
+          .filter((p) => p.kind === 'trip' && !p.archived && p.startDate && (p.endDate || p.startDate) >= today && daysBetween(today, p.startDate) <= 45)
+          .sort((a, b) => a.startDate!.localeCompare(b.startDate!))[0]
+        if (!next) return null
+        const prep = next.checklist || []
+        const left = prep.filter((c) => !c.done).length
+        const n = daysBetween(today, next.startDate!)
+        return (
+          <Link href={`/trips/${next.id}`} className="card pad row" style={{ marginTop: 14 }}>
+            <span className="trip-icon sm">
+              <Icon name="plane" />
+            </span>
+            <div className="grow" style={{ minWidth: 0 }}>
+              <b className="truncate" style={{ display: 'block', fontWeight: 500 }}>
+                {next.name}
+              </b>
+              <span className="small muted">
+                {n > 0 ? `In ${n} day${n > 1 ? 's' : ''}` : 'Happening now'}
+                {prep.length ? ` · ${left ? `${left} thing${left > 1 ? 's' : ''} to sort` : 'All prepared'}` : ''}
+              </span>
+            </div>
+            <Icon name="chevron-right" className="faint" />
+          </Link>
+        )
+      })()}
 
       <SectionTitle href="/plan?view=tasks" count={moreToday ? `+${moreToday} more` : undefined}>
         Today&apos;s top 3

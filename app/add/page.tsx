@@ -1,5 +1,9 @@
 import Link from 'next/link'
 import { SaveButton } from '@/components/TaskControls'
+import EventFields from '@/components/EventFields'
+import { NoteEditor } from '@/components/Notes'
+import { GroupPicker, PersonPicker } from '@/components/Pickers'
+import { groupOptions, personOptions } from '@/lib/options'
 import { loadDb } from '@/lib/db'
 import { relLabel, todayISO } from '@/lib/dates'
 import QuickAdd from '@/components/QuickAdd'
@@ -93,33 +97,12 @@ export default async function AddPage({ searchParams }: { searchParams: Promise<
   )
 }
 
-function PersonSelect({ db, name = 'personId', person, optional = false }: { db: DB; name?: string; person?: string; optional?: boolean }) {
-  const people = [...db.people].sort((a, b) => a.name.localeCompare(b.name))
-  return (
-    <select name={name} defaultValue={person || ''} required={!optional && people.length > 0}>
-      <option value="">{optional ? 'No one' : people.length ? 'Pick someone' : 'No people yet'}</option>
-      {people.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}
-        </option>
-      ))}
-    </select>
-  )
+function PersonSelect({ db, name = 'personId', person }: { db: DB; name?: string; person?: string; optional?: boolean }) {
+  return <PersonPicker options={personOptions(db)} defaultValue={person || ''} name={name} />
 }
 
-function GroupSelect({ db }: { db: DB }) {
-  return (
-    <select name="projectId" defaultValue="">
-      <option value="">No group</option>
-      {db.projects
-        .filter((p) => !p.archived)
-        .map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.parentId ? `${db.projects.find((x) => x.id === p.parentId)?.name ?? ''} › ${p.name}` : p.name}
-          </option>
-        ))}
-    </select>
-  )
+function GroupSelect({ db, selected }: { db: DB; selected?: string[] }) {
+  return <GroupPicker options={groupOptions(db)} selected={selected} />
 }
 
 function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: string; person?: string }) {
@@ -170,10 +153,10 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
             <option value="work">Work</option>
           </select>
         </label>
-        <label className="field">
-          Group
+        <div className="field full">
+          Groups
           <GroupSelect db={db} />
-        </label>
+        </div>
         <label className="field full">
           For someone
           <PersonSelect db={db} person={person} optional />
@@ -184,10 +167,10 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
             <textarea name="links" rows={2} inputMode="url" placeholder="Optional" />
           </label>
         )}
-        <label className="field full">
+        <div className="field full">
           Notes
-          <textarea name="notes" rows={2} placeholder="Optional" />
-        </label>
+          <NoteEditor name="notes" rows={3} placeholder="Optional" />
+        </div>
         <button className="btn primary full">{reminder ? 'Set reminder' : 'Add task'}</button>
       </form>
     )
@@ -209,17 +192,10 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
           Date
           <input type="date" name="date" required />
         </label>
-        <label className="field">
-          Order gift days before
-          <input type="number" name="leadDays" defaultValue={7} min={0} />
-        </label>
-        <label className="field full">
-          Gift idea
-          <input type="text" name="giftIdea" placeholder="Optional" />
-        </label>
-        <label className="row small full">
+        <label className="row small">
           <input type="checkbox" name="yearly" defaultChecked /> Every year
         </label>
+        <EventFields title="birthday" />
         <SaveButton className="btn primary full" savedText="Saved">Save</SaveButton>
       </form>
     )
@@ -254,10 +230,10 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
   return (
     <form action={addIdea} className="card pad form-grid">
       <input type="hidden" name="back" value="/brain" />
-      <label className="field full">
+      <div className="field full">
         Idea
-        <textarea name="text" required rows={3} placeholder="Fretboard trainer app" autoFocus />
-      </label>
+        <NoteEditor name="text" rows={4} placeholder="Fretboard trainer app" />
+      </div>
       <div className="full chips">
         <label className="chip">
           <input type="radio" name="kind" value="idea" defaultChecked className="sr-only" /> Idea

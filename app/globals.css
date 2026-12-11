@@ -483,3 +483,71 @@ input[type='date']::-webkit-date-and-time-value, input[type='time']::-webkit-dat
 }
 
 .page { overflow-x: clip; }
+
+/* ---------- category stroke as an inset pill, so rounded list corners never clip it ---------- */
+.item.bar { position: relative; border-left: none; padding-left: 16px; }
+.item.bar::before { content: ''; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: transparent; }
+.item.bar.work::before { background: var(--work); }
+.item.bar.personal::before { background: var(--personal); }
+.item.bar.people::before { background: var(--people); }
+.item.bar.cal::before { background: var(--ink-soft); }
+.item.bar.done::before { opacity: 0.35; }
+.subgroup .item.bar { padding-left: 28px; }
+.subgroup .item.bar::before { left: 18px; }
+
+/* ---------- pickers and create sheet ---------- */
+.picker .chips { margin-top: 4px; }
+.chip-add { border-style: dashed; background: transparent; color: var(--ink-2); }
+.sheet-scrim { position: fixed; inset: 0; z-index: 200; background: rgba(20, 16, 40, 0.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  display: flex; align-items: flex-end; justify-content: center; animation: fade 0.14s ease-out; }
+.sheet { width: min(520px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 22px 22px 0 0; padding: 16px 16px calc(env(safe-area-inset-bottom) + 16px);
+  display: flex; flex-direction: column; gap: 12px; box-shadow: 0 -10px 40px rgba(20, 16, 40, 0.25); animation: sheet-up 0.18s cubic-bezier(0.3, 0.7, 0.4, 1); color: var(--text); }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+
+/* ---------- trips ---------- */
+.trip-icon { width: 44px; height: 44px; border-radius: 14px; background: var(--ink); color: #fff; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.trip-icon i { font-size: 22px; }
+.trip-icon.sm { width: 34px; height: 34px; border-radius: 11px; }
+.trip-icon.sm i { font-size: 17px; }
+.trip-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.trip-stats > div { background: var(--chip); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.trip-stats b { display: block; font-weight: 500; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip-stats span { font-size: 11px; color: var(--ink-2); }
+.prep { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+.prep input { width: 20px; height: 20px; accent-color: var(--ink); flex-shrink: 0; }
+.prep.done span { color: var(--ink-soft); text-decoration: line-through; }
+.stop-time { width: 46px; flex-shrink: 0; }
+.inline-add select { flex: 1; min-width: 0; }
+.full-row { flex-basis: 100%; display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- event steps ---------- */
+.steps { display: flex; flex-direction: column; gap: 8px; }
+.step-row { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; background: var(--chip); }
+.step-when { display: flex; align-items: center; gap: 8px; }
+.step-when input[type='number'] { width: 58px; flex: 0 0 auto; }
+.step-when input[type='time'] { width: 104px; flex: 0 0 auto; margin-left: auto; }
+.step-when .small { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.step-list li { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.step-list li.done { color: var(--ink-soft); text-decoration: line-through; }
+
+/* ---------- notes: editor toolbar and view ---------- */
+.note-editor { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.format-bar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.format-bar::-webkit-scrollbar { display: none; }
+.fmt { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--chip); color: var(--ink); font-size: 12px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.fmt i { font-size: 15px; }
+.note-view { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text); }
+.nv-h { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.nv-bullet { padding-left: 14px; position: relative; }
+.nv-bullet::before { content: ''; position: absolute; left: 3px; top: 0.6em; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-2); }
+.nv-check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.nv-check input { margin-top: 2px; accent-color: var(--ink); width: 16px; height: 16px; flex-shrink: 0; }
+.nv-check.done span { color: var(--ink-soft); text-decoration: line-through; }
+.nv-avoid { display: flex; gap: 6px; align-items: flex-start; color: var(--danger); }
+.nv-avoid i { margin-top: 2px; }
+.nv-p { margin: 0; }
+.md li.avoid { list-style: none; margin-left: -18px; color: var(--danger); }
+.md li.avoid::before { content: '⊘ '; }

@@ -5,11 +5,11 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { loadDb, mutate, newId } from '@/lib/db'
 import { todayISO, nowStamp } from '@/lib/dates'
-import { GiftStage, HabitTarget, ParsedItem, PushSub } from '@/lib/types'
+import { GiftStage, HabitTarget, ParsedItem, PushSub, taskGroupIds } from '@/lib/types'
 import { aiEnabled, askBrain, parseCapture, suggestGifts } from '@/lib/ai'
 import { classifyNote, splitClauses } from '@/lib/parse'
 import { markGifted, normalizeMd, sectionBullets, unboughtWishes, giftsGiven } from '@/lib/personmd'
-import { addPersonNote, applyItems, createPerson, findPersonByName, personMeta, saveVersion } from '@/lib/logic'
+import { addPersonNote, applyItems, createPerson, findPersonByName, personMeta, saveVersion, STEP_TEMPLATES, syncEventSteps } from '@/lib/logic'
 import { COOKIE, sessionToken } from '@/lib/auth'
 import { sendPush } from '@/lib/push'
 import { loadDemo as fillDemo } from '@/lib/demo'
@@ -32,6 +32,10 @@ function parseLinks(f: FormData): string[] | undefined {
   const raw = [s(f, 'links'), s(f, 'link')].join('\n')
   const out = [...new Set(raw.split(/[\n,\s]+/).map((x) => cleanUrl(x)).filter(Boolean) as string[])]
   return out.length ? out : undefined
+}
+
+function parseGroups(f: FormData): string[] {
+  return [...new Set([...f.getAll('projectIds'), f.get('projectId')].map((v) => String(v ?? '').trim()).filter(Boolean))]
 }
 
 function normalizeBirthday(v: string): string | undefined {
@@ -104,7 +108,8 @@ export async function addTask(form: FormData) {
       time: s(form, 'time') || undefined,
       waitingOn: s(form, 'waitingOn') || undefined,
       waitingSince: s(form, 'waitingOn') ? todayISO() : undefined,
-      projectId: s(form, 'projectId') || undefined,
+      projectIds: parseGroups(form).length ? parseGroups(form) : undefined,
+      projectId: parseGroups(form)[0],
       personId: s(form, 'personId') || undefined,
       notes: s(form, 'notes') || undefined,
       links: parseLinks(form),
@@ -162,8 +167,13 @@ export async function updateTask(form: FormData) {
     t.due = s(form, 'due') || undefined
     t.planned = s(form, 'planned') || undefined
     t.time = s(form, 'time') || undefined
-    t.projectId = s(form, 'projectId') || undefined
+    if (form.has('projectIds') || form.has('projectId') || form.has('groupsField')) {
+      const g = parseGroups(form)
+      t.projectIds = g.length ? g : undefined
+      t.projectId = g[0]
+    }
     t.notes = s(form, 'notes') || undefined
+    if (form.has('personId')) t.personId = s(form, 'personId') || undefined
     t.links = parseLinks(form)
     t.link = undefined
     const w = s(form, 'waitingOn')
@@ -285,7 +295,10 @@ export async function updatePerson(form: FormData) {
     p.birthday = normalizeBirthday(s(form, 'birthday'))
     if (p.birthday && !db.events.some((e) => e.personId === p.id && /birthday/i.test(e.title))) {
       const date = p.birthday.startsWith('--') ? `2000-${p.birthday.slice(2)}` : p.birthday
-      db.events.push({ id: newId('e_'), personId: p.id, title: `${p.name}'s birthday`, date, yearly: true, leadDays: 7, createdAt: nowStamp() })
+      const steps = STEP_TEMPLATES.birthday.map((st) => ({ ...st, id: newId('st_') }))
+      const ev = { id: newId('e_'), personId: p.id, title: `${p.name}'s birthday`, date, yearly: true, leadDays: 7, steps, createdAt: nowStamp() }
+      db.events.push(ev)
+      syncEventSteps(db, todayISO(), ev.id)
     }
     p.phone = s(form, 'phone') || undefined
     p.email = s(form, 'email') || undefined
@@ -400,13 +413,25 @@ export async function saveEvent(form: FormData) {
       e = { id: newId('e_'), title: '', date, yearly: false, leadDays: 7, createdAt: nowStamp() }
       db.events.push(e)
     }
-    e.personId = s(form, 'personId') || e.personId
+    e.personId = form.has('personId') ? s(form, 'personId') || undefined : e.personId
     e.title = s(form, 'title') || e.title || 'Event'
     e.date = date || e.date
     e.yearly = form.get('yearly') === 'on'
     e.leadDays = Math.max(0, Number(s(form, 'leadDays')) || 7)
+    // Gift is optional: only when the form says this event has one.
+    const hasGift = form.has('hasGift') ? form.get('hasGift') === 'on' : Boolean(s(form, 'giftIdea'))
     const idea = s(form, 'giftIdea')
-    e.gift = idea ? { idea, stage: e.gift?.stage || 'idea' } : undefined
+    e.gift = hasGift ? { idea: idea || 'Gift', stage: e.gift?.stage || 'idea' } : undefined
+    if (form.has('step_title')) {
+      const ids = form.getAll('step_id').map(String)
+      const titles = form.getAll('step_title').map(String)
+      const days = form.getAll('step_days').map(String)
+      const times = form.getAll('step_time').map(String)
+      e.steps = titles
+        .map((t, i) => ({ id: ids[i] || newId('st_'), title: t.trim(), daysBefore: Math.max(0, Math.min(365, Number(days[i]) || 0)), time: times[i] || undefined }))
+        .filter((st) => st.title)
+    }
+    syncEventSteps(db, todayISO(), e.id)
   })
   refresh()
   goBack(form)
@@ -435,6 +460,7 @@ export async function setGiftStage(form: FormData) {
 export async function deleteEvent(form: FormData) {
   const id = s(form, 'id')
   await mutate((db) => {
+    db.tasks = db.tasks.filter((t) => !(t.eventId === id && t.status !== 'done'))
     db.events = db.events.filter((e) => e.id !== id)
   })
   refresh()
@@ -514,7 +540,10 @@ export async function ask(question: string): Promise<string> {
     ...db.tasks
       .filter((t) => t.status !== 'done')
       .map((t) => {
-        const group = db.projects.find((g) => g.id === t.projectId)?.name
+        const group = taskGroupIds(t)
+          .map((id) => db.projects.find((g) => g.id === id)?.name)
+          .filter(Boolean)
+          .join(', ')
         const who = db.people.find((x) => x.id === t.personId)?.name
         return `- ${t.reminder ? 'Reminder: ' : ''}${t.title} [${t.area}]${group ? ` in ${group}` : ''}${who ? ` for ${who}` : ''}${t.due ? ` due ${t.due}` : ''}${t.planned ? ` on ${t.planned}${t.time ? ` ${t.time}` : ''}` : ''}${t.waitingOn ? ` waiting on ${t.waitingOn}` : ''}${t.notes ? ` (${t.notes})` : ''}${t.link ? ` ${t.link}` : ''}`
       }),
@@ -645,10 +674,12 @@ export async function addTaskGroup(form: FormData) {
 
 export async function moveTask(form: FormData) {
   const id = s(form, 'id')
-  const projectId = s(form, 'projectId')
+  const g = parseGroups(form)
   await mutate((db) => {
     const t = db.tasks.find((x) => x.id === id)
-    if (t) t.projectId = projectId || undefined
+    if (!t) return
+    t.projectIds = g.length ? g : undefined
+    t.projectId = g[0]
   })
   refresh()
 }
@@ -657,28 +688,43 @@ export async function clearDone(form: FormData) {
   const projectId = s(form, 'projectId')
   await mutate((db) => {
     const ids = new Set([projectId, ...db.projects.filter((p) => projectId && p.parentId === projectId).map((p) => p.id)])
-    db.tasks = db.tasks.filter((t) => !(t.status === 'done' && ids.has(t.projectId || '')))
+    db.tasks = db.tasks.filter((t) => {
+      if (t.status !== 'done') return true
+      const groups = taskGroupIds(t)
+      if (!groups.length) return !ids.has('')
+      const left = groups.filter((g) => !ids.has(g))
+      if (left.length === groups.length) return true
+      if (!left.length) return false // only in cleared groups: remove it
+      t.projectIds = left // still belongs elsewhere: just leave this group
+      t.projectId = left[0]
+      return true
+    })
   })
   refresh()
 }
 
-// Quick add sheet: a note about someone, sorted into their file by the rules classifier.
-export async function quickNote(form: FormData) {
-  const text = s(form, 'text')
-  const personId = s(form, 'personId')
-  const newName = s(form, 'newName')
-  if (!text || (!personId && !newName)) return
+// ---------------- inline create (from "+ New…" in pickers) ----------------
+
+export async function createGroupInline(name: string, area: 'work' | 'personal' = 'personal', kind: 'group' | 'trip' = 'group'): Promise<{ id: string; name: string } | null> {
+  const n = name.trim()
+  if (!n) return null
   const id = await mutate((db) => {
-    const p = db.people.find((x) => x.id === personId) || findPersonByName(db, newName) || createPerson(db, newName)
-    for (const clause of splitClauses(text)) {
-      const n = classifyNote(clause)
-      addPersonNote(db, p, n.section, n.text)
-    }
-    if (form.get('talked') === 'on') p.lastTalked = todayISO()
-    return p.id
+    const existing = db.projects.find((p) => !p.archived && p.name.toLowerCase() === n.toLowerCase())
+    if (existing) return existing.id
+    const pid = newId('pr_')
+    db.projects.push({ id: pid, name: n, area, kind, lastStep: '', nextStep: '', updatedAt: nowStamp() })
+    return pid
   })
   refresh()
-  redirect(`/people/${id}`)
+  return { id, name: n }
+}
+
+export async function createPersonInline(name: string): Promise<{ id: string; name: string } | null> {
+  const n = name.trim()
+  if (!n) return null
+  const p = await mutate((db) => findPersonByName(db, n) || createPerson(db, n))
+  refresh()
+  return { id: p.id, name: p.name }
 }
 
 // ---------------- task controls (called from client buttons) ----------------
@@ -702,6 +748,144 @@ export async function setTaskPinned(id: string, pinned: boolean) {
   await mutate((db) => {
     const t = db.tasks.find((x) => x.id === id)
     if (t) t.pinned = pinned
+  })
+  refresh()
+}
+
+// Quick add sheet: a note about someone, sorted into their file by the rules classifier.
+export async function quickNote(form: FormData) {
+  const text = s(form, 'text')
+  const personId = s(form, 'personId')
+  const newName = s(form, 'newName')
+  if (!text || (!personId && !newName)) return
+  const id = await mutate((db) => {
+    const p = db.people.find((x) => x.id === personId) || findPersonByName(db, newName) || createPerson(db, newName)
+    for (const clause of splitClauses(text)) {
+      const n = classifyNote(clause)
+      addPersonNote(db, p, n.section, n.text)
+    }
+    if (form.get('talked') === 'on') p.lastTalked = todayISO()
+    return p.id
+  })
+  refresh()
+  redirect(`/people/${id}`)
+}
+
+// ---------------- trips (a group with dates, itinerary and prerequisites) ----------------
+
+const COMMON_PREP = ['ID or passport', 'Tickets booked', 'Stay booked', 'Travel insurance', 'Cash and cards', 'Chargers and adapters', 'Medicines', 'Pack bags']
+
+export async function saveTrip(form: FormData) {
+  const id = s(form, 'id')
+  const name = s(form, 'name')
+  const tripId = await mutate((db) => {
+    let p = db.projects.find((x) => x.id === id)
+    if (!p) {
+      if (!name) return ''
+      p = { id: newId('pr_'), name, area: 'personal', kind: 'trip', lastStep: '', nextStep: '', updatedAt: nowStamp(), itinerary: [], checklist: [] }
+      db.projects.push(p)
+      if (form.get('starter') === 'on') p.checklist = COMMON_PREP.map((text) => ({ id: newId('ck_'), text, done: false }))
+    }
+    p.kind = 'trip'
+    p.name = name || p.name
+    p.destination = s(form, 'destination') || undefined
+    p.startDate = s(form, 'startDate') || undefined
+    p.endDate = s(form, 'endDate') || p.startDate
+    if (p.startDate && p.endDate && p.endDate < p.startDate) p.endDate = p.startDate
+    if (form.has('notes')) p.notes = s(form, 'notes') || undefined
+    if (form.has('area')) p.area = s(form, 'area') === 'work' ? 'work' : 'personal'
+    p.updatedAt = nowStamp()
+    return p.id
+  })
+  refresh()
+  if (!id && tripId) redirect(`/trips/${tripId}`)
+}
+
+export async function convertToTrip(form: FormData) {
+  const id = s(form, 'id')
+  await mutate((db) => {
+    const p = db.projects.find((x) => x.id === id)
+    if (p) {
+      p.kind = p.kind === 'trip' ? 'group' : 'trip'
+      p.parentId = undefined
+    }
+  })
+  refresh()
+  if (s(form, 'open')) redirect(`/trips/${id}`)
+}
+
+export async function addPrep(form: FormData) {
+  const id = s(form, 'id')
+  const lines = s(form, 'text').split('\n').map((x) => x.trim()).filter(Boolean)
+  const common = form.get('common') === '1'
+  await mutate((db) => {
+    const p = db.projects.find((x) => x.id === id)
+    if (!p) return
+    const have = new Set((p.checklist || []).map((c) => c.text.toLowerCase()))
+    const add = (common ? COMMON_PREP : lines).filter((t) => !have.has(t.toLowerCase()))
+    p.checklist = [...(p.checklist || []), ...add.map((text) => ({ id: newId('ck_'), text, done: false }))]
+  })
+  refresh()
+}
+
+export async function togglePrep(id: string, itemId: string, done: boolean) {
+  await mutate((db) => {
+    const c = db.projects.find((x) => x.id === id)?.checklist?.find((x) => x.id === itemId)
+    if (c) c.done = done
+  })
+  refresh()
+}
+
+export async function removePrep(form: FormData) {
+  const id = s(form, 'id')
+  const itemId = s(form, 'itemId')
+  await mutate((db) => {
+    const p = db.projects.find((x) => x.id === id)
+    if (p) p.checklist = (p.checklist || []).filter((c) => c.id !== itemId)
+  })
+  refresh()
+}
+
+export async function addStop(form: FormData) {
+  const id = s(form, 'id')
+  const text = s(form, 'text')
+  if (!text) return
+  await mutate((db) => {
+    const p = db.projects.find((x) => x.id === id)
+    if (!p) return
+    p.itinerary = [...(p.itinerary || []), { id: newId('it_'), text, date: s(form, 'date') || undefined, time: s(form, 'time') || undefined, place: s(form, 'place') || undefined }]
+  })
+  refresh()
+}
+
+export async function removeStop(form: FormData) {
+  const id = s(form, 'id')
+  const stopId = s(form, 'stopId')
+  await mutate((db) => {
+    const p = db.projects.find((x) => x.id === id)
+    if (p) p.itinerary = (p.itinerary || []).filter((x) => x.id !== stopId)
+  })
+  refresh()
+}
+
+export async function linkGroup(form: FormData) {
+  const tripId = s(form, 'tripId')
+  const groupId = s(form, 'groupId')
+  await mutate((db) => {
+    const g = db.projects.find((x) => x.id === groupId)
+    if (g && g.id !== tripId) g.parentId = s(form, 'unlink') ? undefined : tripId
+  })
+  refresh()
+}
+
+export async function toggleTaskNoteLine(id: string, line: number, done: boolean) {
+  await mutate((db) => {
+    const t = db.tasks.find((x) => x.id === id)
+    if (!t?.notes) return
+    const lines = t.notes.split('\n')
+    if (!/^- \[[ xX]\]/.test(lines[line] || '')) return
+    lines[line] = lines[line].replace(/^- \[[ xX]\]/, done ? '- [x]' : '- [ ]')
+    t.notes = lines.join('\n')
   })
   refresh()
 }

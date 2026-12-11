@@ -16,5 +16,6 @@ const md = new Marked({
 export function renderMarkdown(src: string): string {
   // Drop front matter; it's shown as structured fields on the page instead.
   const body = src.replace(/^---\n[\s\S]*?\n---\n?/, '')
-  return md.parse(body) as string
+  // "- ! text" is an avoid item
+  return (md.parse(body) as string).replace(/<li>! /g, '<li class="avoid">')
 }
