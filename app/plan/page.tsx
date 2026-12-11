@@ -478,11 +478,12 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
 
 function Groups({ db, today }: { db: DB; today: string }) {
   const groups = db.projects.filter((p) => !p.archived)
+  const live = new Set(groups.map((g) => g.id)) // tasks in archived or deleted groups fall back to No group
   const sections = [...groups.map((g) => ({ id: g.id, name: g.name, area: g.area as string })), { id: '', name: 'No group', area: 'cal' }]
   return (
     <div className="stack" style={{ marginTop: 12 }}>
       {sections.map((g) => {
-        const all = db.tasks.filter((t) => (t.projectId || '') === g.id)
+        const all = db.tasks.filter((t) => (live.has(t.projectId || '') ? t.projectId : '') === g.id)
         const open = all.filter((t) => t.status !== 'done')
         const done = all.length - open.length
         if (!g.id && all.length === 0) return null

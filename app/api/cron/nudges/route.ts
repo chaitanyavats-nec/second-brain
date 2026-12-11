@@ -62,6 +62,18 @@ export async function GET(req: Request) {
       log.push(`habit:${h.name}`)
     }
 
+    // Reminders: tasks marked as reminders, due at their planned day + time
+    for (const t of db.tasks) {
+      if (!t.reminder || t.status === 'done' || t.planned !== today || !t.time) continue
+      const key = `reminder:${t.id}:${today}`
+      const due = minutes(t.time)
+      if (already(key) || now < due || now - due > 180) continue
+      if (!db.pushSubs.length) continue
+      await sendPush(db, { title: 'Reminder', body: t.title, url: '/plan', tag: `reminder-${t.id}` })
+      mark(key)
+      log.push(`reminder:${t.title}`)
+    }
+
     // Forget markers older than 3 days
     const keep = [today, addDays(today, -1), addDays(today, -2)]
     db.settings.sentNudges = db.settings.sentNudges.filter((k) => keep.some((d) => k.endsWith(d)))

@@ -294,6 +294,7 @@ export async function deletePerson(form: FormData) {
   await mutate((db) => {
     db.people = db.people.filter((p) => p.id !== id)
     db.events = db.events.filter((e) => e.personId !== id)
+    for (const t of db.tasks) if (t.personId === id) t.personId = undefined
   })
   refresh()
   redirect('/people')
@@ -492,10 +493,25 @@ export async function ask(question: string): Promise<string> {
   if (!aiEnabled) return 'Add ANTHROPIC_API_KEY to your .env to ask questions in plain language. Search works without it.'
   const db = await loadDb()
   const context = [
-    ...db.people.map((p) => p.notesMd),
+    ...db.people.map((p) =>
+      [
+        p.notesMd,
+        p.lists?.length ? `Lists: ${p.lists.join(', ')}` : '',
+        p.links?.length ? `Links: ${p.links.map((l) => `${l.label} ${l.url}`).join(', ')}` : '',
+        p.email ? `Email: ${p.email}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    ),
     '# Open tasks',
-    ...db.tasks.filter((t) => t.status !== 'done').map((t) => `- ${t.title} [${t.area}]${t.due ? ` due ${t.due}` : ''}${t.waitingOn ? ` waiting on ${t.waitingOn}` : ''}`),
-    '# Projects',
+    ...db.tasks
+      .filter((t) => t.status !== 'done')
+      .map((t) => {
+        const group = db.projects.find((g) => g.id === t.projectId)?.name
+        const who = db.people.find((x) => x.id === t.personId)?.name
+        return `- ${t.reminder ? 'Reminder: ' : ''}${t.title} [${t.area}]${group ? ` in ${group}` : ''}${who ? ` for ${who}` : ''}${t.due ? ` due ${t.due}` : ''}${t.planned ? ` on ${t.planned}${t.time ? ` ${t.time}` : ''}` : ''}${t.waitingOn ? ` waiting on ${t.waitingOn}` : ''}${t.notes ? ` (${t.notes})` : ''}${t.link ? ` ${t.link}` : ''}`
+      }),
+    '# Task groups and projects',
     ...db.projects.map((p) => `- ${p.name}: last ${p.lastStep}; next ${p.nextStep}`),
     '# Ideas and notes',
     ...db.ideas.map((i) => `- ${i.text}`),

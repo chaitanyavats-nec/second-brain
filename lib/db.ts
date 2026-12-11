@@ -49,31 +49,44 @@ function supaHeaders() {
   }
 }
 
-async function readSupabase(): Promise<DB> {
-  const res = await fetch(`${SUPA_URL}/rest/v1/app_state?id=eq.main&select=data`, {
+// The version (updated_at) the last read saw, so a write can detect that another
+// serverless instance saved in between and retry instead of overwriting it.
+type Versioned = { db: DB; version: string | null }
+
+async function readSupabaseVersioned(): Promise<Versioned> {
+  const res = await fetch(`${SUPA_URL}/rest/v1/app_state?id=eq.main&select=data,updated_at`, {
     headers: supaHeaders(),
     cache: 'no-store',
   })
   if (!res.ok) throw new Error(`Supabase read failed: ${res.status} ${await res.text()}`)
-  const rows = (await res.json()) as { data: DB }[]
-  return normalize(rows[0]?.data)
+  const rows = (await res.json()) as { data: DB; updated_at: string }[]
+  return { db: normalize(rows[0]?.data), version: rows[0]?.updated_at ?? null }
 }
 
-async function writeSupabase(db: DB) {
-  const res = await fetch(`${SUPA_URL}/rest/v1/app_state?on_conflict=id`, {
-    method: 'POST',
-    headers: { ...supaHeaders(), Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify({ id: 'main', data: db, updated_at: new Date().toISOString() }),
+/** Returns false when someone else wrote since `version` was read. */
+async function writeSupabase(db: DB, version: string | null): Promise<boolean> {
+  const body = JSON.stringify({ id: 'main', data: db, updated_at: new Date().toISOString() })
+  if (version === null) {
+    // First save ever: insert, but don't clobber a row another instance just created.
+    const res = await fetch(`${SUPA_URL}/rest/v1/app_state`, {
+      method: 'POST',
+      headers: { ...supaHeaders(), Prefer: 'resolution=ignore-duplicates,return=representation' },
+      body,
+    })
+    if (!res.ok) throw new Error(`Supabase write failed: ${res.status} ${await res.text()}`)
+    return ((await res.json()) as unknown[]).length > 0
+  }
+  const res = await fetch(`${SUPA_URL}/rest/v1/app_state?id=eq.main&updated_at=eq.${encodeURIComponent(version)}`, {
+    method: 'PATCH',
+    headers: { ...supaHeaders(), Prefer: 'return=representation' },
+    body,
   })
   if (!res.ok) throw new Error(`Supabase write failed: ${res.status} ${await res.text()}`)
+  return ((await res.json()) as unknown[]).length > 0
 }
 
 export async function loadDb(): Promise<DB> {
-  return useSupabase ? readSupabase() : readFile()
-}
-
-async function saveDb(db: DB) {
-  return useSupabase ? writeSupabase(db) : writeFile(db)
+  return useSupabase ? (await readSupabaseVersioned()).db : readFile()
 }
 
 // Serialize writes inside this server process so two quick taps don't clobber each other.
@@ -81,10 +94,20 @@ let queue: Promise<unknown> = Promise.resolve()
 
 export function mutate<T>(fn: (db: DB) => T | Promise<T>): Promise<T> {
   const run = queue.then(async () => {
-    const db = await loadDb()
-    const result = await fn(db)
-    await saveDb(db)
-    return result
+    if (!useSupabase) {
+      const db = await readFile()
+      const result = await fn(db)
+      await writeFile(db)
+      return result
+    }
+    // Across serverless instances: read-modify-write with a version check, retried on conflict.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { db, version } = await readSupabaseVersioned()
+      const result = await fn(db)
+      if (await writeSupabase(db, version)) return result
+      await new Promise((r) => setTimeout(r, 60 + Math.random() * 120))
+    }
+    throw new Error('Could not save: the data kept changing. Try again.')
   })
   queue = run.catch(() => undefined)
   return run
