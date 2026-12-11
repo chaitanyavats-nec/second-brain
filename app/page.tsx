@@ -31,6 +31,28 @@ export default async function Home() {
       <p className="sub">{prettyDate(today)}</p>
       <h1>{greeting()}</h1>
 
+      {!isEmpty && (() => {
+        const open = db.tasks.filter((t) => t.status !== 'done')
+        const starred = open.filter((t) => t.pinned).length
+        const doneToday = db.tasks.filter((t) => t.doneAt?.slice(0, 10) === today).length
+        return (
+          <nav className="chips scroll" style={{ marginTop: 12 }} aria-label="Task lists">
+            <Link href="/plan?view=tasks" className="chip">
+              <Icon name="list-check" /> All tasks <span className="faint">{open.length}</span>
+            </Link>
+            <Link href="/plan?view=tasks&f=starred" className="chip">
+              <Icon name="star" /> Starred <span className="faint">{starred}</span>
+            </Link>
+            <Link href="/plan?view=tasks&f=groups" className="chip">
+              <Icon name="folders" /> Groups
+            </Link>
+            <Link href="/plan?view=tasks&f=done" className="chip">
+              <Icon name="circle-check" /> Done <span className="faint">{doneToday} today</span>
+            </Link>
+          </nav>
+        )
+      })()}
+
       {inbox > 0 && (
         <Link href="/add" className="banner">
           <Icon name="inbox" />

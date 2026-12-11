@@ -165,7 +165,7 @@ export default async function BrainPage({ searchParams }: { searchParams: Promis
             <Icon name={i.kind === 'note' ? 'note' : 'bulb'} className="muted" />
             <div className="grow">
               <div>{i.text}</div>
-              <div className="row small" style={{ marginTop: 6 }}>
+              <div className="row wrap small" style={{ marginTop: 6 }}>
                 <span className="muted">Worth it?</span>
                 {(['yes', 'maybe', 'no'] as const).map((v) => (
                   <form key={v} action={rateIdea}>

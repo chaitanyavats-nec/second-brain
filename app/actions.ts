@@ -28,6 +28,12 @@ function cleanUrl(v: string): string | undefined {
   return /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`
 }
 
+function parseLinks(f: FormData): string[] | undefined {
+  const raw = [s(f, 'links'), s(f, 'link')].join('\n')
+  const out = [...new Set(raw.split(/[\n,\s]+/).map((x) => cleanUrl(x)).filter(Boolean) as string[])]
+  return out.length ? out : undefined
+}
+
 function normalizeBirthday(v: string): string | undefined {
   const t = v.trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t
@@ -101,7 +107,7 @@ export async function addTask(form: FormData) {
       projectId: s(form, 'projectId') || undefined,
       personId: s(form, 'personId') || undefined,
       notes: s(form, 'notes') || undefined,
-      link: cleanUrl(s(form, 'link')),
+      links: parseLinks(form),
       reminder: s(form, 'reminder') ? true : undefined,
       createdAt: nowStamp(),
     })
@@ -158,7 +164,8 @@ export async function updateTask(form: FormData) {
     t.time = s(form, 'time') || undefined
     t.projectId = s(form, 'projectId') || undefined
     t.notes = s(form, 'notes') || undefined
-    t.link = cleanUrl(s(form, 'link'))
+    t.links = parseLinks(form)
+    t.link = undefined
     const w = s(form, 'waitingOn')
     if (w && !t.waitingOn) t.waitingSince = todayISO()
     t.waitingOn = w || undefined
@@ -629,6 +636,7 @@ export async function addTaskGroup(form: FormData) {
       area: s(form, 'area') === 'personal' ? 'personal' : 'work',
       lastStep: '',
       nextStep: '',
+      parentId: db.projects.some((p) => p.id === s(form, 'parentId')) ? s(form, 'parentId') : undefined,
       updatedAt: nowStamp(),
     })
   })
@@ -648,7 +656,8 @@ export async function moveTask(form: FormData) {
 export async function clearDone(form: FormData) {
   const projectId = s(form, 'projectId')
   await mutate((db) => {
-    db.tasks = db.tasks.filter((t) => !(t.status === 'done' && (t.projectId || '') === projectId))
+    const ids = new Set([projectId, ...db.projects.filter((p) => projectId && p.parentId === projectId).map((p) => p.id)])
+    db.tasks = db.tasks.filter((t) => !(t.status === 'done' && ids.has(t.projectId || '')))
   })
   refresh()
 }
@@ -670,4 +679,29 @@ export async function quickNote(form: FormData) {
   })
   refresh()
   redirect(`/people/${id}`)
+}
+
+// ---------------- task controls (called from client buttons) ----------------
+
+export async function setTaskDone(id: string, done: boolean) {
+  await mutate((db) => {
+    const t = db.tasks.find((x) => x.id === id)
+    if (!t) return
+    if (done) {
+      t.status = 'done'
+      t.doneAt = nowStamp()
+    } else {
+      t.status = t.waitingOn ? 'waiting' : 'todo'
+      t.doneAt = undefined
+    }
+  })
+  refresh()
+}
+
+export async function setTaskPinned(id: string, pinned: boolean) {
+  await mutate((db) => {
+    const t = db.tasks.find((x) => x.id === id)
+    if (t) t.pinned = pinned
+  })
+  refresh()
 }

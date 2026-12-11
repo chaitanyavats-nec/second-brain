@@ -1,7 +1,8 @@
 import Link from 'next/link'
-import { Habit, Task } from '@/lib/types'
+import { Habit, Task, taskLinks } from '@/lib/types'
+import { TaskCheck, TaskStar } from './TaskControls'
 import { relLabel, todayISO, daysBetween } from '@/lib/dates'
-import { pinTask, planTask, toggleHabit, toggleTask } from '@/app/actions'
+import { planTask, toggleHabit } from '@/app/actions'
 
 export function Icon({ name, className = '' }: { name: string; className?: string }) {
   return <i className={`ti ti-${name} ${className}`} aria-hidden="true" />
@@ -19,27 +20,23 @@ export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: 
   const done = task.status === 'done'
   const when = task.due || task.planned
   const overdue = !done && when && when < today
+  const links = taskLinks(task)
   return (
     <div className={`item bar ${task.area} ${done ? 'done' : ''}`}>
-      <form action={toggleTask}>
-        <input type="hidden" name="id" value={task.id} />
-        <button className="icon-btn" aria-label={done ? 'Mark not done' : 'Mark done'}>
-          <Icon name={done ? 'square-check' : 'square'} className={`check ${done ? 'on' : ''}`} />
-        </button>
-      </form>
+      <TaskCheck id={task.id} done={done} title={task.title} />
       <div className="title">
         <div className="truncate">
           {task.reminder && <Icon name="bell" className="faint" />} {task.title}
         </div>
         {task.notes && <div className="small faint truncate">{task.notes}</div>}
-        {(task.waitingOn || task.time || task.link) && (
+        {(task.waitingOn || task.time || links.length > 0) && (
           <div className="small muted task-meta">
             {task.time && <span>{task.time} </span>}
-            {task.link && (
-              <a href={task.link} target="_blank" rel="noreferrer">
-                <Icon name="link" /> {task.link.replace(/^https?:\/\/(www\.)?/, '').slice(0, 28)}
+            {links.map((l) => (
+              <a key={l} href={l} target="_blank" rel="noreferrer">
+                <Icon name="link" /> {l.replace(/^https?:\/\/(www\.)?/, '').slice(0, 24)}
               </a>
-            )}
+            ))}
             {task.waitingOn && (
               <span>
                 Waiting on {task.waitingOn}
@@ -64,14 +61,7 @@ export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: 
           </button>
         </form>
       )}
-      {!done && (
-        <form action={pinTask}>
-          <input type="hidden" name="id" value={task.id} />
-          <button className={`icon-btn ${task.pinned ? 'on' : ''}`} aria-label={task.pinned ? 'Unpin from top 3' : 'Pin to top 3'}>
-            <Icon name="star" />
-          </button>
-        </form>
-      )}
+      {!done && <TaskStar id={task.id} pinned={Boolean(task.pinned)} />}
     </div>
   )
 }

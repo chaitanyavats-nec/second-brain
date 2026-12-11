@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { SaveButton } from '@/components/TaskControls'
 import { notFound } from 'next/navigation'
 import { loadDb } from '@/lib/db'
 import { addDays, daysBetween, nextOccurrence, prettyDate, relLabel, todayISO } from '@/lib/dates'
@@ -75,7 +76,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                 <option key={l} value={l} />
               ))}
             </datalist>
-            <button className="btn primary small">Add</button>
+            <SaveButton className="btn primary small" savedText="Added">Add</SaveButton>
           </form>
         </details>
       </div>
@@ -131,7 +132,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
           <form action={setOwe} className="disclosure-body row">
             <input type="hidden" name="id" value={p.id} />
             <input type="text" name="text" placeholder="How the interview went" required aria-label="What to tell them" />
-            <button className="btn primary">Add</button>
+            <SaveButton className="btn primary" savedText="Added">Add</SaveButton>
           </form>
         </details>
       )}
@@ -150,7 +151,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
           <Icon name="plus" className="faint" />
           <input type="text" name="title" placeholder={`Send ${first} the photos`} required aria-label="New task" />
           <input type="date" name="planned" aria-label="When" className="inline-date" />
-          <button className="btn small primary">Add</button>
+          <SaveButton className="btn small primary" savedText="Added">Add</SaveButton>
         </form>
       </div>
 
@@ -177,7 +178,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
           <Icon name="plus" className="faint" />
           <input type="text" name="url" placeholder="instagram.com/…, wishlist, LinkedIn" required aria-label="Link" inputMode="url" />
           <input type="text" name="label" placeholder="Label" aria-label="Label" className="inline-label" />
-          <button className="btn small primary">Add</button>
+          <SaveButton className="btn small primary" savedText="Added">Add</SaveButton>
         </form>
       </div>
 
@@ -241,7 +242,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
                   <label className="row small full">
                     <input type="checkbox" name="yearly" defaultChecked={e.yearly} /> Every year
                   </label>
-                  <button className="btn primary">Save</button>
+                  <SaveButton className="btn primary" savedText="Saved">Save</SaveButton>
                 </form>
                 <form action={deleteEvent} style={{ marginTop: 6 }}>
                   <input type="hidden" name="id" value={e.id} />
@@ -278,7 +279,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
           <label className="row small full">
             <input type="checkbox" name="yearly" defaultChecked /> Every year
           </label>
-          <button className="btn primary">Add</button>
+          <SaveButton className="btn primary" savedText="Added">Add</SaveButton>
         </form>
       </details>
 
@@ -308,7 +309,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         <form action={saveRawMd} className="disclosure-body stack">
           <input type="hidden" name="id" value={p.id} />
           <textarea name="md" defaultValue={p.notesMd} rows={16} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 13 }} />
-          <button className="btn primary">Save file</button>
+          <SaveButton className="btn primary" savedText="Saved">Save file</SaveButton>
         </form>
       </details>
 
@@ -362,7 +363,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
             Reach out every (days)
             <input type="number" name="contactGoalDays" defaultValue={p.contactGoalDays || ''} min={0} placeholder="7" />
           </label>
-          <button className="btn primary full">Save details</button>
+          <SaveButton className="btn primary full" savedText="Saved">Save details</SaveButton>
         </form>
         <form action={deletePerson} className="disclosure-body" style={{ paddingTop: 0 }}>
           <input type="hidden" name="id" value={p.id} />

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { SaveButton } from '@/components/TaskControls'
 import { loadDb } from '@/lib/db'
 import { relLabel, todayISO } from '@/lib/dates'
 import QuickAdd from '@/components/QuickAdd'
@@ -114,7 +115,7 @@ function GroupSelect({ db }: { db: DB }) {
         .filter((p) => !p.archived)
         .map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name}
+            {p.parentId ? `${db.projects.find((x) => x.id === p.parentId)?.name ?? ''} › ${p.name}` : p.name}
           </option>
         ))}
     </select>
@@ -140,7 +141,7 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
         <label className="row small full">
           <input type="checkbox" name="talked" /> We talked today
         </label>
-        <button className="btn primary full">Save to their file</button>
+        <SaveButton className="btn primary full" savedText="Saved">Save to their file</SaveButton>
       </form>
     )
 
@@ -179,8 +180,8 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
         </label>
         {!reminder && (
           <label className="field full">
-            Link
-            <input type="text" name="link" inputMode="url" placeholder="Optional" />
+            Links, one per line
+            <textarea name="links" rows={2} inputMode="url" placeholder="Optional" />
           </label>
         )}
         <label className="field full">
@@ -219,7 +220,7 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
         <label className="row small full">
           <input type="checkbox" name="yearly" defaultChecked /> Every year
         </label>
-        <button className="btn primary full">Save</button>
+        <SaveButton className="btn primary full" savedText="Saved">Save</SaveButton>
       </form>
     )
 
@@ -246,7 +247,7 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
           Nudge me at
           <input type="time" name="nudgeTime" />
         </label>
-        <button className="btn primary full">Start habit</button>
+        <SaveButton className="btn primary full" savedText="Saved">Start habit</SaveButton>
       </form>
     )
 
@@ -265,7 +266,7 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
           <input type="radio" name="kind" value="note" className="sr-only" /> Note
         </label>
       </div>
-      <button className="btn primary full">Park it</button>
+      <SaveButton className="btn primary full" savedText="Saved">Park it</SaveButton>
     </form>
   )
 }

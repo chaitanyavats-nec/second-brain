@@ -50,7 +50,8 @@ export interface Task {
   projectId?: string // the task group it belongs to
   personId?: string // who the task is about
   notes?: string
-  link?: string
+  link?: string // older single link, kept for existing data
+  links?: string[]
   reminder?: boolean // shown with a bell; planned + time is when
   waitingOn?: string
   waitingSince?: string
@@ -67,6 +68,7 @@ export interface Project {
   updatedAt: string
   archived?: boolean
   color?: string
+  parentId?: string // set on a subgroup: the group it sits inside
 }
 
 export type HabitTarget =
@@ -163,4 +165,9 @@ export function emptyDb(): DB {
     pushSubs: [],
     settings: { sentNudges: [] },
   }
+}
+
+/** All links on a task, old single-link field included. */
+export function taskLinks(t: Task): string[] {
+  return [...new Set([...(t.links || []), ...(t.link ? [t.link] : [])])]
 }

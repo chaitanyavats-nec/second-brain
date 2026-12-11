@@ -1,1 +1,13 @@
-{"version":"0.0.1","configurations":[{"name":"dev","runtimeExecutable":"npm","runtimeArgs":["run","dev"],"port":3000}]}
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 },
+    {
+      "name": "dev-local",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--", "-p", "3005"],
+      "port": 3005,
+      "env": { "SUPABASE_URL": "", "SUPABASE_SERVICE_ROLE_KEY": "", "APP_PASSWORD": "" }
+    }
+  ]
+}

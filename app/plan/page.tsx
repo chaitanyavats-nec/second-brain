@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { addDays, daysBetween, monthKey, prettyDate, relLabel, startOfWeek, todayISO, weekdayShort } from '@/lib/dates'
 import { agendaFor, dayLoad, habitActiveToday, habitDueOn, habitStreak, logStatus, weekDoneCount } from '@/lib/logic'
-import { DB, Habit } from '@/lib/types'
+import { DB, Habit, Project, taskLinks } from '@/lib/types'
+import { DateInput, SaveButton } from '@/components/TaskControls'
 import { HabitButton, Icon, TaskRow } from '@/components/ui'
 import { addTask, addTaskGroup, clearDone, moveTask, archiveHabit, archiveProject, saveHabit, saveProject, toggleHabit, updateTask, deleteTask } from '../actions'
 
@@ -126,6 +127,34 @@ function Agenda({ db, today, d }: { db: DB; today: string; d: string }) {
         })}
       </div>
 
+      {d === today && (() => {
+        const shown = new Set(items.flatMap((a) => (a.type === 'task' ? [a.task.id] : [])))
+        const rest = db.tasks
+          .filter((t) => t.status !== 'done' && !shown.has(t.id))
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (a.due || a.planned || '9999').localeCompare(b.due || b.planned || '9999'))
+        if (!rest.length) return null
+        return (
+          <>
+            <h2>
+              Other open tasks
+              <Link href="/plan?view=tasks" className="count">
+                {rest.length} <Icon name="chevron-right" />
+              </Link>
+            </h2>
+            <div className="list">
+              {rest.slice(0, 8).map((t) => (
+                <TaskRow key={t.id} task={t} today={today} showPlan />
+              ))}
+              {rest.length > 8 && (
+                <Link href="/plan?view=tasks" className="item small muted" style={{ justifyContent: 'center' }}>
+                  See all {rest.length} tasks
+                </Link>
+              )}
+            </div>
+          </>
+        )
+      })()}
+
       <details className="card" style={{ marginTop: 12 }}>
         <summary className="disclosure">
           <Icon name="plus" /> Add a task for {relLabel(d, today).toLowerCase() === 'today' ? 'today' : prettyDate(d, false)}
@@ -148,7 +177,7 @@ function Agenda({ db, today, d }: { db: DB; today: string; d: string }) {
             Time (optional)
             <input type="time" name="time" />
           </label>
-          <button className="btn primary full">Add</button>
+          <SaveButton className="btn primary full" savedText="Added">Add</SaveButton>
         </form>
       </details>
       {db.settings.lastSync && <p className="small faint" style={{ textAlign: 'center' }}>Calendar synced {relLabel(db.settings.lastSync.slice(0, 10), today).toLowerCase()}</p>}
@@ -226,6 +255,7 @@ function Month({ db, today, d }: { db: DB; today: string; d: string }) {
 const FILTERS: [string, string][] = [
   ['open', 'All open'],
   ['groups', 'Groups'],
+  ['starred', 'Starred'],
   ['work', 'Work'],
   ['personal', 'Personal'],
   ['waiting', 'Waiting on'],
@@ -239,6 +269,7 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
     tasks = tasks.filter((t) => t.status !== 'done')
     if (filter === 'work' || filter === 'personal') tasks = tasks.filter((t) => t.area === filter)
     if (filter === 'waiting') tasks = tasks.filter((t) => t.status === 'waiting')
+    if (filter === 'starred') tasks = tasks.filter((t) => t.pinned)
     tasks = tasks.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (a.due || a.planned || '9999').localeCompare(b.due || b.planned || '9999'))
   }
   const weekStart = startOfWeek(today)
@@ -284,11 +315,11 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
               </label>
               <label className="field">
                 Due
-                <input type="date" name="due" defaultValue={t.due || ''} />
+                <DateInput name="due" defaultValue={t.due || ''} label="Due" />
               </label>
               <label className="field">
                 Plan for
-                <input type="date" name="planned" defaultValue={t.planned || ''} />
+                <DateInput name="planned" defaultValue={t.planned || ''} label="Plan for" />
               </label>
               <label className="field">
                 Area
@@ -311,20 +342,20 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
                   <option value="">None</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name}
+                      {groupLabel(db, p)}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="field full">
-                Link
-                <input type="text" name="link" defaultValue={t.link || ''} inputMode="url" placeholder="figma.com/…" />
+                Links, one per line
+                <textarea name="links" defaultValue={taskLinks(t).join('\n')} rows={2} inputMode="url" placeholder="figma.com/…" />
               </label>
               <label className="field full">
                 Notes
                 <textarea name="notes" defaultValue={t.notes || ''} rows={2} />
               </label>
-              <button className="btn primary">Save</button>
+              <SaveButton savedText="Task saved" />
               <button className="btn ghost danger" formAction={deleteTask}>
                 Delete
               </button>
@@ -353,11 +384,11 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
           </label>
           <label className="field">
             Due
-            <input type="date" name="due" />
+            <DateInput name="due" label="Due" />
           </label>
           <label className="field">
             Plan for
-            <input type="date" name="planned" />
+            <DateInput name="planned" label="Plan for" />
           </label>
           <label className="field">
             Waiting on
@@ -369,7 +400,7 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
               <option value="">None</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {groupLabel(db, p)}
                 </option>
               ))}
             </select>
@@ -386,10 +417,10 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
             </select>
           </label>
           <label className="field full">
-            Link
-            <input type="text" name="link" inputMode="url" placeholder="Optional" />
+            Links, one per line
+            <textarea name="links" rows={2} inputMode="url" placeholder="Optional" />
           </label>
-          <button className="btn primary full">Add task</button>
+          <SaveButton className="btn primary full" savedText="Task added">Add task</SaveButton>
         </form>
       </details>
 
@@ -433,7 +464,7 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
                     <option value="personal">Personal</option>
                   </select>
                 </label>
-                <button className="btn primary">Save</button>
+                <SaveButton className="btn primary" savedText="Saved">Save</SaveButton>
                 <button className="btn ghost full" formAction={archiveProject}>
                   Archive project
                 </button>
@@ -466,7 +497,7 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
                 <option value="personal">Personal</option>
               </select>
             </label>
-            <button className="btn primary">Add</button>
+            <SaveButton className="btn primary" savedText="Added">Add</SaveButton>
           </form>
         </details>
       </div>
@@ -476,76 +507,150 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
 
 // ---------------- Task groups ----------------
 
+function groupLabel(db: DB, g: Project) {
+  const parent = g.parentId ? db.projects.find((x) => x.id === g.parentId) : undefined
+  return parent ? `${parent.name} › ${g.name}` : g.name
+}
+
 function Groups({ db, today }: { db: DB; today: string }) {
   const groups = db.projects.filter((p) => !p.archived)
   const live = new Set(groups.map((g) => g.id)) // tasks in archived or deleted groups fall back to No group
-  const sections = [...groups.map((g) => ({ id: g.id, name: g.name, area: g.area as string })), { id: '', name: 'No group', area: 'cal' }]
+  const home = (t: { projectId?: string }) => (live.has(t.projectId || '') ? t.projectId! : '')
+  const top = groups.filter((g) => !g.parentId || !live.has(g.parentId))
+  const subsOf = (id: string) => groups.filter((g) => g.parentId === id)
+  const options = groups
+    .map((g) => ({ id: g.id, label: groupLabel(db, g) }))
+    .sort((a, b) => a.label.localeCompare(b.label))
+
+  const TaskList = ({ groupId }: { groupId: string }) => (
+    <>
+      {db.tasks
+        .filter((t) => home(t) === groupId && t.status !== 'done')
+        .map((t) => (
+          <details key={t.id}>
+            <summary>
+              <TaskRow task={t} today={today} showPlan />
+            </summary>
+            <form action={moveTask} className="row" style={{ padding: '0 12px 10px' }}>
+              <input type="hidden" name="id" value={t.id} />
+              <select name="projectId" defaultValue={t.projectId || ''} aria-label="Move to group">
+                <option value="">No group</option>
+                {options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <SaveButton className="btn small" savedText="Moved">Move</SaveButton>
+            </form>
+          </details>
+        ))}
+    </>
+  )
+
+  const AddRow = ({ g }: { g: { id: string; name: string; area: string } }) => (
+    <form action={addTask} className="item inline-add">
+      <input type="hidden" name="projectId" value={g.id} />
+      <input type="hidden" name="area" value={g.area === 'work' ? 'work' : 'personal'} />
+      <Icon name="plus" className="faint" />
+      <input type="text" name="title" placeholder={`Add to ${g.name.toLowerCase()}`} required aria-label={`New task in ${g.name}`} />
+      <SaveButton className="btn small primary" savedText="Added">Add</SaveButton>
+    </form>
+  )
+
+  const counts = (ids: string[]) => {
+    const all = db.tasks.filter((t) => ids.includes(home(t)))
+    return { all: all.length, done: all.filter((t) => t.status === 'done').length }
+  }
+
+  const ungrouped = db.tasks.filter((t) => home(t) === '')
+
   return (
     <div className="stack" style={{ marginTop: 12 }}>
-      {sections.map((g) => {
-        const all = db.tasks.filter((t) => (live.has(t.projectId || '') ? t.projectId : '') === g.id)
-        const open = all.filter((t) => t.status !== 'done')
-        const done = all.length - open.length
-        if (!g.id && all.length === 0) return null
+      {top.map((g) => {
+        const subs = subsOf(g.id)
+        const c = counts([g.id, ...subs.map((x) => x.id)])
         return (
-          <section key={g.id || 'none'} className="list">
+          <section key={g.id} className="list">
             <div className="group-head">
               <span className={`dot-mark ${g.area}`} />
               <b className="truncate">{g.name}</b>
               <span className="small muted">
-                {done}/{all.length}
+                {c.done}/{c.all}
               </span>
-              {done > 0 && (
+              {c.done > 0 && (
                 <form action={clearDone}>
                   <input type="hidden" name="projectId" value={g.id} />
-                  <button className="btn small ghost" title="Remove finished tasks">
+                  <button className="btn small ghost" title="Remove finished tasks in this group">
                     Clear done
                   </button>
                 </form>
               )}
             </div>
-            {all.length > 0 && (
+            {c.all > 0 && (
               <div className="progress" aria-hidden="true">
-                <span style={{ width: `${Math.round((done / all.length) * 100)}%` }} />
+                <span style={{ width: `${Math.round((c.done / c.all) * 100)}%` }} />
               </div>
             )}
-            {open.map((t) => (
-              <details key={t.id}>
-                <summary>
-                  <TaskRow task={t} today={today} showPlan />
-                </summary>
-                <form action={moveTask} className="row" style={{ padding: '0 12px 10px' }}>
-                  <input type="hidden" name="id" value={t.id} />
-                  <select name="projectId" defaultValue={t.projectId || ''} aria-label="Move to group">
-                    <option value="">No group</option>
-                    {groups.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="btn small">Move</button>
-                </form>
-              </details>
-            ))}
-            <form action={addTask} className="item inline-add">
-              <input type="hidden" name="projectId" value={g.id} />
-              <input type="hidden" name="area" value={g.area === 'work' ? 'work' : 'personal'} />
-              <Icon name="plus" className="faint" />
-              <input type="text" name="title" placeholder={`Add to ${g.name.toLowerCase()}`} required aria-label={`New task in ${g.name}`} />
-              <button className="btn small primary">Add</button>
+            <TaskList groupId={g.id} />
+            <AddRow g={g} />
+
+            {subs.map((sub) => {
+              const sc = counts([sub.id])
+              return (
+                <div key={sub.id} className="subgroup">
+                  <div className="group-head sub">
+                    <Icon name="corner-down-right" className="faint" />
+                    <b className="truncate">{sub.name}</b>
+                    <span className="small muted">
+                      {sc.done}/{sc.all}
+                    </span>
+                    {sc.done > 0 && (
+                      <form action={clearDone}>
+                        <input type="hidden" name="projectId" value={sub.id} />
+                        <button className="btn small ghost">Clear done</button>
+                      </form>
+                    )}
+                  </div>
+                  <TaskList groupId={sub.id} />
+                  <AddRow g={sub} />
+                </div>
+              )
+            })}
+
+            <form action={addTaskGroup} className="item inline-add subgroup-add">
+              <input type="hidden" name="parentId" value={g.id} />
+              <input type="hidden" name="area" value={g.area} />
+              <Icon name="folder-plus" className="faint" />
+              <input type="text" name="name" placeholder={`New subgroup in ${g.name}`} required aria-label={`New subgroup in ${g.name}`} />
+              <SaveButton className="btn small" savedText="Subgroup added">Add</SaveButton>
             </form>
           </section>
         )
       })}
-      <form action={addTaskGroup} className="card pad row">
+
+      {ungrouped.length > 0 && (
+        <section className="list">
+          <div className="group-head">
+            <span className="dot-mark" />
+            <b>No group</b>
+            <span className="small muted">
+              {ungrouped.filter((t) => t.status === 'done').length}/{ungrouped.length}
+            </span>
+          </div>
+          <TaskList groupId="" />
+          <AddRow g={{ id: '', name: 'No group', area: 'personal' }} />
+        </section>
+      )}
+
+      <form action={addTaskGroup} className="card pad new-group">
         <Icon name="folder-plus" className="faint" />
         <input type="text" name="name" placeholder="New group, e.g. Moving house" required aria-label="Group name" />
-        <select name="area" defaultValue="personal" aria-label="Area" style={{ width: 110 }}>
+        <select name="area" defaultValue="personal" aria-label="Area">
           <option value="personal">Personal</option>
           <option value="work">Work</option>
         </select>
-        <button className="btn primary small">Create</button>
+        <SaveButton className="btn primary small" savedText="Group created">Create</SaveButton>
       </form>
     </div>
   )
@@ -656,7 +761,7 @@ function Habits({ db, today }: { db: DB; today: string }) {
                 </div>
               </summary>
               <div className="disclosure-body stack">
-                <div className="row">
+                <div className="row wrap">
                   <form action={toggleHabit}>
                     <input type="hidden" name="id" value={h.id} />
                     <input type="hidden" name="date" value={addDays(today, -1)} />
