@@ -3,7 +3,7 @@ import { loadDb, storageMode } from '@/lib/db'
 import { addDays, daysBetween, relLabel, startOfWeek, todayISO } from '@/lib/dates'
 import { habitDueOn, logStatus, upcomingEvents } from '@/lib/logic'
 import { aiEnabled } from '@/lib/ai'
-import { pushEnabled } from '@/lib/push'
+import { pushEnabled, vapidPublicKey } from '@/lib/push'
 import { bulletText } from '@/lib/personmd'
 import { Icon } from '@/components/ui'
 import AskBrain from '@/components/AskBrain'
@@ -194,7 +194,7 @@ export default async function BrainPage({ searchParams }: { searchParams: Promis
         <div>
           <b className="small">Notifications</b>
           <div style={{ marginTop: 6 }}>
-            <PushManager publicKey={pushEnabled ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : undefined} />
+            <PushManager publicKey={pushEnabled ? vapidPublicKey : undefined} />
           </div>
         </div>
         <div className="small muted">
