@@ -1,0 +1,708 @@
+import Link from 'next/link'
+import { loadDb } from '@/lib/db'
+import { addDays, daysBetween, monthKey, prettyDate, relLabel, startOfWeek, todayISO, weekdayShort } from '@/lib/dates'
+import { agendaFor, dayLoad, habitActiveToday, habitDueOn, habitStreak, logStatus, weekDoneCount } from '@/lib/logic'
+import { DB, Habit } from '@/lib/types'
+import { HabitButton, Icon, TaskRow } from '@/components/ui'
+import { addTask, addTaskGroup, clearDone, moveTask, archiveHabit, archiveProject, saveHabit, saveProject, toggleHabit, updateTask, deleteTask } from '../actions'
+
+export const dynamic = 'force-dynamic'
+
+type SP = { view?: string; d?: string; mode?: string; f?: string }
+
+export default async function PlanPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams
+  const view = sp.view === 'tasks' || sp.view === 'habits' ? sp.view : 'agenda'
+  const db = await loadDb()
+  const today = todayISO()
+  return (
+    <main className="page">
+      <div className="header">
+        <h1 className="grow">Plan</h1>
+        {view === 'agenda' && (
+          <Link
+            href={sp.mode === 'month' ? `/plan?d=${sp.d || today}` : `/plan?mode=month&d=${sp.d || today}`}
+            className="icon-btn"
+            aria-label={sp.mode === 'month' ? 'Week view' : 'Month view'}
+          >
+            <Icon name={sp.mode === 'month' ? 'calendar-week' : 'calendar-month'} />
+          </Link>
+        )}
+      </div>
+      <nav className="segment" aria-label="Plan views">
+        <Link href="/plan" className={view === 'agenda' ? 'on' : ''}>
+          Agenda
+        </Link>
+        <Link href="/plan?view=tasks" className={view === 'tasks' ? 'on' : ''}>
+          Tasks
+        </Link>
+        <Link href="/plan?view=habits" className={view === 'habits' ? 'on' : ''}>
+          Habits
+        </Link>
+      </nav>
+      {view === 'agenda' && (sp.mode === 'month' ? <Month db={db} today={today} d={sp.d || today} /> : <Agenda db={db} today={today} d={sp.d || today} />)}
+      {view === 'tasks' && <Tasks db={db} today={today} filter={sp.f || 'open'} />}
+      {view === 'habits' && <Habits db={db} today={today} />}
+    </main>
+  )
+}
+
+// ---------------- Agenda ----------------
+
+function Agenda({ db, today, d }: { db: DB; today: string; d: string }) {
+  const start = startOfWeek(d)
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
+  const items = agendaFor(db, d, today)
+  const habits = db.habits.filter((h) => !h.archived && (d === today ? habitActiveToday(db, h, d) : habitDueOn(h, d)))
+  return (
+    <>
+      <div className="row" style={{ margin: '12px 0 6px' }}>
+        <Link href={`/plan?d=${addDays(start, -7)}`} className="icon-btn" aria-label="Previous week">
+          <Icon name="chevron-left" />
+        </Link>
+        <span className="grow small muted" style={{ textAlign: 'center' }}>
+          {prettyDate(start, false)} to {prettyDate(addDays(start, 6), false)}
+        </span>
+        <Link href={`/plan?d=${addDays(start, 7)}`} className="icon-btn" aria-label="Next week">
+          <Icon name="chevron-right" />
+        </Link>
+      </div>
+      <div className="week">
+        {days.map((day) => {
+          const load = dayLoad(db, day, today)
+          return (
+            <Link key={day} href={`/plan?d=${day}`} className={`${day === d ? 'on' : ''} ${day === today ? 'today' : ''}`}>
+              {weekdayShort(day).slice(0, 1)}
+              <span className="d">{Number(day.slice(8))}</span>
+              <span className="dots">{'•'.repeat(Math.min(load, 4))}</span>
+            </Link>
+          )
+        })}
+      </div>
+      {d !== today && (
+        <div style={{ textAlign: 'center', marginTop: 8 }}>
+          <Link href="/plan" className="small" style={{ color: 'var(--accent)' }}>
+            Back to today
+          </Link>
+        </div>
+      )}
+
+      {habits.length > 0 && d <= today && (
+        <>
+          <h2>
+            Habits <span className="count">{habits.filter((h) => logStatus(db, h.id, d) === 'done').length} of {habits.length}</span>
+          </h2>
+          <div className="card pad">
+            <div className="habits">
+              {habits.map((h) => (
+                <HabitButton key={h.id} habit={h} date={d} done={logStatus(db, h.id, d) === 'done'} atRisk={d === today && habitStreak(db, h, today).atRisk} />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      <h2>{d === today ? 'Today' : prettyDate(d)}</h2>
+      <div className="list">
+        {items.length === 0 && <div className="empty">Nothing planned for this day.</div>}
+        {items.map((a, i) => {
+          if (a.type === 'task') return <TaskRow key={a.task.id} task={a.task} today={today} />
+          if (a.type === 'cal')
+            return (
+              <div key={a.id + i} className="item bar cal">
+                <span className="small muted" style={{ width: 44 }}>
+                  {a.time || 'All day'}
+                </span>
+                <span className="title truncate">{a.title}</span>
+                {a.calendar && <span className="tag neutral">{a.calendar}</span>}
+              </div>
+            )
+          return (
+            <Link key={a.id + a.type} href={a.personId ? `/people/${a.personId}` : '/people'} className="item bar people">
+              <Icon name={a.type === 'order' ? 'shopping-cart' : 'cake'} />
+              <span className="title truncate">{a.title}</span>
+            </Link>
+          )
+        })}
+      </div>
+
+      <details className="card" style={{ marginTop: 12 }}>
+        <summary className="disclosure">
+          <Icon name="plus" /> Add a task for {relLabel(d, today).toLowerCase() === 'today' ? 'today' : prettyDate(d, false)}
+          <Icon name="chevron-right" className="chev" />
+        </summary>
+        <form action={addTask} className="disclosure-body form-grid">
+          <input type="hidden" name="planned" value={d} />
+          <label className="field full">
+            Task
+            <input type="text" name="title" required />
+          </label>
+          <label className="field">
+            Area
+            <select name="area" defaultValue="personal">
+              <option value="personal">Personal</option>
+              <option value="work">Work</option>
+            </select>
+          </label>
+          <label className="field">
+            Time (optional)
+            <input type="time" name="time" />
+          </label>
+          <button className="btn primary full">Add</button>
+        </form>
+      </details>
+      {db.settings.lastSync && <p className="small faint" style={{ textAlign: 'center' }}>Calendar synced {relLabel(db.settings.lastSync.slice(0, 10), today).toLowerCase()}</p>}
+    </>
+  )
+}
+
+// ---------------- Month ----------------
+
+function Month({ db, today, d }: { db: DB; today: string; d: string }) {
+  const first = `${monthKey(d)}-01`
+  const gridStart = startOfWeek(first)
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
+  const prevMonth = addDays(first, -1).slice(0, 7) + '-01'
+  const nextMonth = addDays(first, 32).slice(0, 7) + '-01'
+  const habits = db.habits.filter((h) => !h.archived)
+  return (
+    <>
+      <div className="row" style={{ margin: '12px 0 8px' }}>
+        <Link href={`/plan?mode=month&d=${prevMonth}`} className="icon-btn" aria-label="Previous month">
+          <Icon name="chevron-left" />
+        </Link>
+        <b className="grow" style={{ textAlign: 'center' }}>
+          {new Date(first + 'T00:00:00Z').toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+        </b>
+        <Link href={`/plan?mode=month&d=${nextMonth}`} className="icon-btn" aria-label="Next month">
+          <Icon name="chevron-right" />
+        </Link>
+      </div>
+      <div className="month">
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x, i) => (
+          <span key={i} className="dow">
+            {x}
+          </span>
+        ))}
+        {cells.map((c) => {
+          const load = dayLoad(db, c, today)
+          const lvl = load >= 5 ? 'l3' : load >= 3 ? 'l2' : load >= 1 ? 'l1' : ''
+          return (
+            <Link key={c} href={`/plan?d=${c}`} className={`${lvl} ${c === today ? 'today' : ''} ${monthKey(c) !== monthKey(d) ? 'out' : ''}`}>
+              {Number(c.slice(8))}
+            </Link>
+          )
+        })}
+      </div>
+      <p className="small muted" style={{ textAlign: 'center' }}>
+        Darker days are busier. Tap a day to open it.
+      </p>
+      {habits.length > 0 && (
+        <>
+          <h2>Habits this month</h2>
+          <div className="list">
+            {habits.map((h) => {
+              const days = cells.filter((c) => monthKey(c) === monthKey(d) && c <= today && habitDueOn(h, c))
+              const done = days.filter((c) => logStatus(db, h.id, c) === 'done').length
+              return (
+                <div key={h.id} className="item">
+                  <Icon name={h.icon} />
+                  <span className="title truncate">{h.name}</span>
+                  <span className="small muted">
+                    {done}/{days.length}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+// ---------------- Tasks ----------------
+
+const FILTERS: [string, string][] = [
+  ['open', 'All open'],
+  ['groups', 'Groups'],
+  ['work', 'Work'],
+  ['personal', 'Personal'],
+  ['waiting', 'Waiting on'],
+  ['done', 'Done'],
+]
+
+function Tasks({ db, today, filter }: { db: DB; today: string; filter: string }) {
+  let tasks = db.tasks
+  if (filter === 'done') tasks = tasks.filter((t) => t.status === 'done').sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')).slice(0, 50)
+  else {
+    tasks = tasks.filter((t) => t.status !== 'done')
+    if (filter === 'work' || filter === 'personal') tasks = tasks.filter((t) => t.area === filter)
+    if (filter === 'waiting') tasks = tasks.filter((t) => t.status === 'waiting')
+    tasks = tasks.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (a.due || a.planned || '9999').localeCompare(b.due || b.planned || '9999'))
+  }
+  const weekStart = startOfWeek(today)
+  const doneThisWeek = db.tasks.filter((t) => t.doneAt && t.doneAt.slice(0, 10) >= weekStart).length
+  const overdue = db.tasks.filter((t) => t.status !== 'done' && ((t.due && t.due < today) || (t.planned && t.planned < today))).length
+  const projects = db.projects.filter((p) => !p.archived)
+
+  return (
+    <>
+      <div className="stat-grid" style={{ marginTop: 12 }}>
+        <div className="stat">
+          <b>{doneThisWeek}</b>
+          <span>Done this week</span>
+        </div>
+        <div className="stat">
+          <b style={{ color: overdue ? 'var(--danger)' : undefined }}>{overdue}</b>
+          <span>Overdue</span>
+        </div>
+      </div>
+
+      <div className="chips scroll" style={{ marginTop: 12 }}>
+        {FILTERS.map(([k, label]) => (
+          <Link key={k} href={`/plan?view=tasks&f=${k}`} className={`chip ${filter === k ? 'on' : ''}`}>
+            {label}
+          </Link>
+        ))}
+      </div>
+
+      {filter === 'groups' && <Groups db={db} today={today} />}
+      {filter !== 'groups' && (
+      <div className="list" style={{ marginTop: 12 }}>
+        {tasks.length === 0 && <div className="empty">Nothing here.</div>}
+        {tasks.map((t) => (
+          <details key={t.id}>
+            <summary>
+              <TaskRow task={t} today={today} showPlan />
+            </summary>
+            <form action={updateTask} className="form-grid" style={{ padding: '4px 12px 12px' }}>
+              <input type="hidden" name="id" value={t.id} />
+              <label className="field full">
+                Title
+                <input type="text" name="title" defaultValue={t.title} />
+              </label>
+              <label className="field">
+                Due
+                <input type="date" name="due" defaultValue={t.due || ''} />
+              </label>
+              <label className="field">
+                Plan for
+                <input type="date" name="planned" defaultValue={t.planned || ''} />
+              </label>
+              <label className="field">
+                Area
+                <select name="area" defaultValue={t.area}>
+                  <option value="personal">Personal</option>
+                  <option value="work">Work</option>
+                </select>
+              </label>
+              <label className="field">
+                Time
+                <input type="time" name="time" defaultValue={t.time || ''} />
+              </label>
+              <label className="field">
+                Waiting on
+                <input type="text" name="waitingOn" defaultValue={t.waitingOn || ''} />
+              </label>
+              <label className="field">
+                Project
+                <select name="projectId" defaultValue={t.projectId || ''}>
+                  <option value="">None</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field full">
+                Link
+                <input type="text" name="link" defaultValue={t.link || ''} inputMode="url" placeholder="figma.com/…" />
+              </label>
+              <label className="field full">
+                Notes
+                <textarea name="notes" defaultValue={t.notes || ''} rows={2} />
+              </label>
+              <button className="btn primary">Save</button>
+              <button className="btn ghost danger" formAction={deleteTask}>
+                Delete
+              </button>
+            </form>
+          </details>
+        ))}
+      </div>
+      )}
+
+      <details className="card" style={{ marginTop: 12 }}>
+        <summary className="disclosure">
+          <Icon name="plus" /> New task
+          <Icon name="chevron-right" className="chev" />
+        </summary>
+        <form action={addTask} className="disclosure-body form-grid">
+          <label className="field full">
+            Task
+            <input type="text" name="title" required />
+          </label>
+          <label className="field">
+            Area
+            <select name="area" defaultValue={filter === 'work' ? 'work' : 'personal'}>
+              <option value="personal">Personal</option>
+              <option value="work">Work</option>
+            </select>
+          </label>
+          <label className="field">
+            Due
+            <input type="date" name="due" />
+          </label>
+          <label className="field">
+            Plan for
+            <input type="date" name="planned" />
+          </label>
+          <label className="field">
+            Waiting on
+            <input type="text" name="waitingOn" placeholder="Client" />
+          </label>
+          <label className="field">
+            Group
+            <select name="projectId" defaultValue="">
+              <option value="">None</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            For someone
+            <select name="personId" defaultValue="">
+              <option value="">No one</option>
+              {db.people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field full">
+            Link
+            <input type="text" name="link" inputMode="url" placeholder="Optional" />
+          </label>
+          <button className="btn primary full">Add task</button>
+        </form>
+      </details>
+
+      <h2>Where I left off</h2>
+      <div className="stack">
+        {projects.map((p) => {
+          const stale = daysBetween(p.updatedAt.slice(0, 10), today)
+          const open = db.tasks.filter((t) => t.projectId === p.id && t.status !== 'done').length
+          return (
+            <details key={p.id} className="card">
+              <summary className="disclosure" style={{ alignItems: 'flex-start' }}>
+                <span className={`bar ${p.area}`} style={{ alignSelf: 'stretch', borderRadius: 0 }} />
+                <div className="grow">
+                  <div className="row">
+                    <b className="grow truncate">{p.name}</b>
+                    <span className={`tag ${stale > 7 ? 'warn' : 'neutral'}`}>{stale === 0 ? 'Today' : `${stale}d ago`}</span>
+                  </div>
+                  <div className="small muted">Last: {p.lastStep || 'nothing noted'}</div>
+                  <div className="small">Next: {p.nextStep || 'decide the next step'}</div>
+                  {open > 0 && <div className="small faint">{open} open task{open > 1 ? 's' : ''}</div>}
+                </div>
+              </summary>
+              <form action={saveProject} className="disclosure-body form-grid">
+                <input type="hidden" name="id" value={p.id} />
+                <label className="field full">
+                  Name
+                  <input type="text" name="name" defaultValue={p.name} />
+                </label>
+                <label className="field full">
+                  What I just did
+                  <input type="text" name="lastStep" defaultValue={p.lastStep} />
+                </label>
+                <label className="field full">
+                  Next step
+                  <input type="text" name="nextStep" defaultValue={p.nextStep} />
+                </label>
+                <label className="field">
+                  Area
+                  <select name="area" defaultValue={p.area}>
+                    <option value="work">Work</option>
+                    <option value="personal">Personal</option>
+                  </select>
+                </label>
+                <button className="btn primary">Save</button>
+                <button className="btn ghost full" formAction={archiveProject}>
+                  Archive project
+                </button>
+              </form>
+            </details>
+          )
+        })}
+        <details className="card">
+          <summary className="disclosure">
+            <Icon name="plus" /> New project
+            <Icon name="chevron-right" className="chev" />
+          </summary>
+          <form action={saveProject} className="disclosure-body form-grid">
+            <label className="field full">
+              Name
+              <input type="text" name="name" required />
+            </label>
+            <label className="field full">
+              Where you left off
+              <input type="text" name="lastStep" />
+            </label>
+            <label className="field full">
+              Next step
+              <input type="text" name="nextStep" />
+            </label>
+            <label className="field">
+              Area
+              <select name="area" defaultValue="work">
+                <option value="work">Work</option>
+                <option value="personal">Personal</option>
+              </select>
+            </label>
+            <button className="btn primary">Add</button>
+          </form>
+        </details>
+      </div>
+    </>
+  )
+}
+
+// ---------------- Task groups ----------------
+
+function Groups({ db, today }: { db: DB; today: string }) {
+  const groups = db.projects.filter((p) => !p.archived)
+  const sections = [...groups.map((g) => ({ id: g.id, name: g.name, area: g.area as string })), { id: '', name: 'No group', area: 'cal' }]
+  return (
+    <div className="stack" style={{ marginTop: 12 }}>
+      {sections.map((g) => {
+        const all = db.tasks.filter((t) => (t.projectId || '') === g.id)
+        const open = all.filter((t) => t.status !== 'done')
+        const done = all.length - open.length
+        if (!g.id && all.length === 0) return null
+        return (
+          <section key={g.id || 'none'} className="list">
+            <div className="group-head">
+              <span className={`dot-mark ${g.area}`} />
+              <b className="truncate">{g.name}</b>
+              <span className="small muted">
+                {done}/{all.length}
+              </span>
+              {done > 0 && (
+                <form action={clearDone}>
+                  <input type="hidden" name="projectId" value={g.id} />
+                  <button className="btn small ghost" title="Remove finished tasks">
+                    Clear done
+                  </button>
+                </form>
+              )}
+            </div>
+            {all.length > 0 && (
+              <div className="progress" aria-hidden="true">
+                <span style={{ width: `${Math.round((done / all.length) * 100)}%` }} />
+              </div>
+            )}
+            {open.map((t) => (
+              <details key={t.id}>
+                <summary>
+                  <TaskRow task={t} today={today} showPlan />
+                </summary>
+                <form action={moveTask} className="row" style={{ padding: '0 12px 10px' }}>
+                  <input type="hidden" name="id" value={t.id} />
+                  <select name="projectId" defaultValue={t.projectId || ''} aria-label="Move to group">
+                    <option value="">No group</option>
+                    {groups.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn small">Move</button>
+                </form>
+              </details>
+            ))}
+            <form action={addTask} className="item inline-add">
+              <input type="hidden" name="projectId" value={g.id} />
+              <input type="hidden" name="area" value={g.area === 'work' ? 'work' : 'personal'} />
+              <Icon name="plus" className="faint" />
+              <input type="text" name="title" placeholder={`Add to ${g.name.toLowerCase()}`} required aria-label={`New task in ${g.name}`} />
+              <button className="btn small primary">Add</button>
+            </form>
+          </section>
+        )
+      })}
+      <form action={addTaskGroup} className="card pad row">
+        <Icon name="folder-plus" className="faint" />
+        <input type="text" name="name" placeholder="New group, e.g. Moving house" required aria-label="Group name" />
+        <select name="area" defaultValue="personal" aria-label="Area" style={{ width: 110 }}>
+          <option value="personal">Personal</option>
+          <option value="work">Work</option>
+        </select>
+        <button className="btn primary small">Create</button>
+      </form>
+    </div>
+  )
+}
+
+// ---------------- Habits ----------------
+
+const ICONS = ['circle-check', 'droplet', 'barbell', 'run', 'book', 'music', 'leaf', 'salad', 'moon', 'language', 'pencil', 'heart']
+const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+
+function targetLabel(h: Habit) {
+  if (h.target.kind === 'daily') return 'Every day'
+  if (h.target.kind === 'weekly') return `${h.target.times}× a week`
+  return h.target.days.map((d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]).join(', ')
+}
+
+function HabitForm({ h }: { h?: Habit }) {
+  const kind = h?.target.kind || 'daily'
+  return (
+    <form action={saveHabit} className="form-grid">
+      {h && <input type="hidden" name="id" value={h.id} />}
+      <label className="field full">
+        Habit
+        <input type="text" name="name" defaultValue={h?.name || ''} required placeholder="Drink water" />
+      </label>
+      <label className="field">
+        How often
+        <select name="kind" defaultValue={kind}>
+          <option value="daily">Every day</option>
+          <option value="weekly">Times a week</option>
+          <option value="days">Specific days</option>
+        </select>
+      </label>
+      <label className="field">
+        Times a week
+        <input type="number" name="times" min={1} max={7} defaultValue={h?.target.kind === 'weekly' ? h.target.times : 3} />
+      </label>
+      <fieldset className="full" style={{ border: 'none', padding: 0, margin: 0 }}>
+        <legend className="small muted">Days (for specific days)</legend>
+        <div className="chips" style={{ marginTop: 4 }}>
+          {DOW.map((x, i) => (
+            <label key={i} className="chip">
+              <input type="checkbox" name="days" value={i} defaultChecked={h?.target.kind === 'days' && h.target.days.includes(i)} style={{ margin: 0 }} /> {x}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="field">
+        Icon
+        <select name="icon" defaultValue={h?.icon || 'circle-check'}>
+          {ICONS.map((i) => (
+            <option key={i} value={i}>
+              {i}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        Nudge at
+        <input type="time" name="nudgeTime" defaultValue={h?.nudgeTime || ''} />
+      </label>
+      <button className="btn primary full">{h ? 'Save habit' : 'Add habit'}</button>
+    </form>
+  )
+}
+
+function Habits({ db, today }: { db: DB; today: string }) {
+  const habits = db.habits.filter((h) => !h.archived)
+  const archived = db.habits.filter((h) => h.archived)
+  const last30 = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29))
+  return (
+    <>
+      <p className="small muted" style={{ margin: '12px 2px 0' }}>
+        Missing one day is fine. Just don&apos;t miss twice in a row.
+      </p>
+      <div className="stack" style={{ marginTop: 10 }}>
+        {habits.length === 0 && <div className="card empty">No habits yet. Add one below or type &quot;gym 3x a week&quot; in quick add.</div>}
+        {habits.map((h) => {
+          const { streak, atRisk } = habitStreak(db, h, today)
+          const doneToday = logStatus(db, h.id, today) === 'done'
+          const weekly = h.target.kind === 'weekly' ? `${weekDoneCount(db, h, today)}/${h.target.times} this week` : null
+          return (
+            <details key={h.id} className="card">
+              <summary className="disclosure">
+                <form action={toggleHabit} className="habit" style={{ width: 'auto' }}>
+                  <input type="hidden" name="id" value={h.id} />
+                  <input type="hidden" name="date" value={today} />
+                  <button className={doneToday ? 'done' : atRisk ? 'risk' : ''} aria-label={`Mark ${h.name} ${doneToday ? 'not done' : 'done'}`}>
+                    <Icon name={doneToday ? 'check' : h.icon} />
+                  </button>
+                </form>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div className="row">
+                    <b className="grow truncate">{h.name}</b>
+                    {atRisk && <span className="tag warn">Don&apos;t miss twice</span>}
+                  </div>
+                  <div className="small muted">
+                    {targetLabel(h)} · {weekly || `${streak} ${h.target.kind === 'weekly' ? 'week' : 'day'} streak`}
+                    {weekly ? ` · ${streak} week streak` : ''}
+                  </div>
+                  <div className="heat" aria-label="Last 30 days">
+                    {last30.map((d) => {
+                      const st = logStatus(db, h.id, d)
+                      const due = habitDueOn(h, d) && d >= h.createdAt.slice(0, 10)
+                      return <span key={d} title={d} className={st === 'done' ? 'done' : st === 'skip' ? 'skip' : !due ? 'off' : ''} />
+                    })}
+                  </div>
+                </div>
+              </summary>
+              <div className="disclosure-body stack">
+                <div className="row">
+                  <form action={toggleHabit}>
+                    <input type="hidden" name="id" value={h.id} />
+                    <input type="hidden" name="date" value={addDays(today, -1)} />
+                    <button className="btn small">{logStatus(db, h.id, addDays(today, -1)) === 'done' ? 'Undo yesterday' : 'Did it yesterday'}</button>
+                  </form>
+                  <form action={toggleHabit}>
+                    <input type="hidden" name="id" value={h.id} />
+                    <input type="hidden" name="date" value={today} />
+                    <input type="hidden" name="status" value="skip" />
+                    <button className="btn small">{logStatus(db, h.id, today) === 'skip' ? 'Unskip today' : 'Skip today'}</button>
+                  </form>
+                  <form action={archiveHabit} className="right">
+                    <input type="hidden" name="id" value={h.id} />
+                    <button className="btn small ghost">Archive</button>
+                  </form>
+                </div>
+                <HabitForm h={h} />
+              </div>
+            </details>
+          )
+        })}
+      </div>
+
+      <details className="card" style={{ marginTop: 12 }}>
+        <summary className="disclosure">
+          <Icon name="plus" /> New habit
+          <Icon name="chevron-right" className="chev" />
+        </summary>
+        <div className="disclosure-body">
+          <HabitForm />
+        </div>
+      </details>
+
+      {archived.length > 0 && (
+        <>
+          <h2>Archived</h2>
+          <div className="list">
+            {archived.map((h) => (
+              <form key={h.id} action={archiveHabit} className="item">
+                <input type="hidden" name="id" value={h.id} />
+                <span className="title muted">{h.name}</span>
+                <button className="btn small">Restore</button>
+              </form>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  )
+}
