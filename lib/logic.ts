@@ -347,6 +347,59 @@ export function todaySummary(db: DB, today = todayISO()) {
       .map((p) => ({ name: p.name, text: p.oweUpdate!.text, days: daysBetween(p.oweUpdate!.since, today) })),
     inbox: db.captures.filter((c) => c.status === 'inbox').length,
     nextEvent: agendaFor(db, today, today).find((a) => a.type === 'cal' && a.time >= nowHourMinute()) || null,
+    widget: widgetData(db, today),
+  }
+}
+
+/** Everything the iOS widget draws, already worked out so the script stays dumb. */
+export function widgetData(db: DB, today = todayISO()) {
+  const now = nowHourMinute()
+  const { top, moreToday } = topThree(db, today)
+  const open = db.tasks.filter((t) => t.status !== 'done')
+  const dueToday = open.filter((t) => (t.planned && t.planned <= today) || (t.due && t.due <= today))
+  const doneToday = db.tasks.filter((t) => t.doneAt?.slice(0, 10) === today)
+  const habits = db.habits.filter((h) => habitActiveToday(db, h, today))
+  const group = (t: Task) => db.projects.find((p) => p.id === (t.projectIds?.[0] || t.projectId))?.name
+  const label = (t: Task) => {
+    const d = t.due || t.planned
+    if (!d) return ''
+    if (d < today) return 'late'
+    if (d === today) return t.due ? 'due today' : 'today'
+    const n = daysBetween(today, d)
+    return n === 1 ? 'tomorrow' : `${n}d`
+  }
+  const timed = [
+    ...db.calEvents.filter((c) => !c.allDay && c.start.slice(0, 10) === today).map((c) => ({ time: c.start.slice(11, 16), title: c.title, kind: 'event' })),
+    ...open.filter((t) => t.planned === today && t.time).map((t) => ({ time: t.time!, title: t.title, kind: 'task' })),
+  ]
+    .filter((x) => x.time >= now)
+    .sort((a, b) => a.time.localeCompare(b.time))
+  const gift = giftsToOrder(db, today)[0]
+  const trip = db.projects
+    .filter((p) => p.kind === 'trip' && !p.archived && p.startDate && (p.endDate || p.startDate) >= today)
+    .sort((a, b) => a.startDate!.localeCompare(b.startDate!))[0]
+  const mood = db.moods.filter((m) => m.date === today).sort((a, b) => b.time.localeCompare(a.time))[0]
+  const h = Number(now.slice(0, 2))
+  return {
+    greeting: (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (db.profile.name ? `, ${db.profile.name.split(' ')[0]}` : ''),
+    date: today,
+    tasks: {
+      done: doneToday.length,
+      total: dueToday.length + doneToday.length,
+      top: top.map((t) => ({ id: t.id, title: t.title, label: label(t), group: group(t) || '', late: Boolean((t.due || t.planned || '9') < today) })),
+      more: moreToday,
+    },
+    habits: {
+      done: habits.filter((x) => logStatus(db, x.id, today) === 'done').length,
+      total: habits.length,
+      items: habits.slice(0, 8).map((x) => ({ name: x.name, icon: x.icon, done: logStatus(db, x.id, today) === 'done', count: habitCount(db, x, today), goal: habitGoal(x) })),
+    },
+    next: timed[0] || null,
+    gift: gift ? { title: gift.event.gift?.idea || 'Pick a gift', for: gift.event.title, late: gift.daysToOrder < 0, personId: gift.person?.id || '' } : null,
+    trip: trip
+      ? { id: trip.id, name: trip.name, inDays: Math.max(0, daysBetween(today, trip.startDate!)), toSort: (trip.checklist || []).filter((c) => !c.done).length }
+      : null,
+    mood: mood ? { mood: mood.mood, time: mood.time } : null,
   }
 }
 
