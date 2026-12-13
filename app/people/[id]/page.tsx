@@ -7,6 +7,8 @@ import { renderMarkdown } from '@/lib/markdown'
 import { Icon, Ring, TaskRow, initials } from '@/components/ui'
 import PersonNote from '@/components/PersonNote'
 import EventFields from '@/components/EventFields'
+import CopyText from '@/components/CopyText'
+import { tasksAsText } from '@/lib/astext'
 import { NoteEditor } from '@/components/Notes'
 import GiftPlanner from '@/components/GiftPlanner'
 import { addPersonLink, addTask, addToList, removeFromList, removePersonLink, deleteEvent, deletePerson, restoreVersion, saveEvent, saveRawMd, setGiftStage, setOwe, talkedToday, updatePerson } from '../../actions'
@@ -141,7 +143,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
 
       <h2>
         To do for {first}
-        {tasks.length > 0 && <span className="count">{tasks.length}</span>}
+        {tasks.length > 0 && <CopyText text={tasksAsText(`To do for ${first}`, tasks, today)} />}
       </h2>
       <div className="list">
         {tasks.map((t) => (

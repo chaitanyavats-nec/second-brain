@@ -1,7 +1,10 @@
 import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { addDays, daysBetween, monthKey, prettyDate, relLabel, startOfWeek, todayISO, weekdayShort } from '@/lib/dates'
-import { agendaFor, dayLoad, habitActiveToday, habitDueOn, habitStreak, logStatus, weekDoneCount } from '@/lib/logic'
+import { agendaFor, dayLoad, habitActiveToday, habitCount, habitDueOn, habitGoal, habitStreak, logStatus, scheduleLabel, weekDoneCount } from '@/lib/logic'
+import HabitForm from '@/components/HabitForm'
+import CopyText from '@/components/CopyText'
+import { groupAsText, tasksAsText } from '@/lib/astext'
 import { DB, Habit, Project, taskGroupIds, taskLinks } from '@/lib/types'
 import { DateInput, SaveButton } from '@/components/TaskControls'
 import { GroupPicker, PersonPicker } from '@/components/Pickers'
@@ -9,7 +12,7 @@ import { NoteEditor } from '@/components/Notes'
 import TaskNotes from '@/components/TaskNotes'
 import { groupOptions, personOptions } from '@/lib/options'
 import { HabitButton, Icon, TaskRow } from '@/components/ui'
-import { convertToTrip, addTask, addTaskGroup, clearDone, moveTask, archiveHabit, archiveProject, saveHabit, saveProject, toggleHabit, updateTask, deleteTask } from '../actions'
+import { convertToTrip, addTask, addTaskGroup, clearDone, moveTask, archiveHabit, archiveProject, completeHabitGroup, undoHabitStep, saveProject, toggleHabit, updateTask, deleteTask } from '../actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -100,7 +103,7 @@ function Agenda({ db, today, d }: { db: DB; today: string; d: string }) {
           <div className="card pad">
             <div className="habits">
               {habits.map((h) => (
-                <HabitButton key={h.id} habit={h} date={d} done={logStatus(db, h.id, d) === 'done'} atRisk={d === today && habitStreak(db, h, today).atRisk} />
+                <HabitButton key={h.id} habit={h} date={d} done={logStatus(db, h.id, d) === 'done'} count={habitCount(db, h, d)} atRisk={d === today && habitStreak(db, h, today).atRisk} />
               ))}
             </div>
           </div>
@@ -302,71 +305,17 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
         ))}
       </div>
 
+      {filter !== 'groups' && tasks.length > 0 && (
+        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+          <CopyText text={tasksAsText(FILTERS.find(([k]) => k === filter)?.[1] || 'Tasks', tasks, today)} label="Copy list" />
+        </div>
+      )}
       {filter === 'groups' && <Groups db={db} today={today} />}
       {filter !== 'groups' && (
       <div className="list" style={{ marginTop: 12 }}>
         {tasks.length === 0 && <div className="empty">Nothing here.</div>}
         {tasks.map((t) => (
-          <details key={t.id}>
-            <summary>
-              <TaskRow task={t} today={today} showPlan />
-            </summary>
-            {t.notes && (
-              <div className="task-notes">
-                <TaskNotes id={t.id} text={t.notes} />
-              </div>
-            )}
-            <form action={updateTask} className="form-grid" style={{ padding: '4px 12px 12px' }}>
-              <input type="hidden" name="id" value={t.id} />
-              <label className="field full">
-                Title
-                <input type="text" name="title" defaultValue={t.title} />
-              </label>
-              <label className="field">
-                Due
-                <DateInput name="due" defaultValue={t.due || ''} label="Due" />
-              </label>
-              <label className="field">
-                Plan for
-                <DateInput name="planned" defaultValue={t.planned || ''} label="Plan for" />
-              </label>
-              <label className="field">
-                Area
-                <select name="area" defaultValue={t.area}>
-                  <option value="personal">Personal</option>
-                  <option value="work">Work</option>
-                </select>
-              </label>
-              <label className="field">
-                Time
-                <input type="time" name="time" defaultValue={t.time || ''} />
-              </label>
-              <label className="field">
-                Waiting on
-                <input type="text" name="waitingOn" defaultValue={t.waitingOn || ''} />
-              </label>
-              <div className="field full">
-                Groups
-                <GroupPicker options={groupOptions(db)} selected={taskGroupIds(t)} />
-              </div>
-              <label className="field full">
-                For someone
-                <PersonPicker options={personOptions(db)} defaultValue={t.personId || ''} />
-              </label>
-              <label className="field full">
-                Links, one per line
-                <textarea name="links" defaultValue={taskLinks(t).join('\n')} rows={2} inputMode="url" placeholder="figma.com/…" />
-              </label>
-              <div className="field full">
-                Notes
-                <NoteEditor name="notes" defaultValue={t.notes || ''} rows={3} />
-              </div>
-              <SaveButton savedText="Task saved" />
-              <button className="btn ghost danger" formAction={deleteTask}>
-                Delete
-              </button>
-            </form>
-          </details>
+          <TaskRow key={t.id} task={t} today={today} showPlan />
         ))}
       </div>
       )}
@@ -564,6 +513,7 @@ function Groups({ db, today }: { db: DB; today: string }) {
               <span className="small muted">
                 {c.done}/{c.all}
               </span>
+              <CopyText text={groupAsText(db, g.id)} label="" className="icon-btn copy-btn" />
               {g.kind === 'trip' ? (
                 <Link href={`/trips/${g.id}`} className="btn small">
                   Open trip
@@ -660,140 +610,130 @@ function Groups({ db, today }: { db: DB; today: string }) {
 
 // ---------------- Habits ----------------
 
-const ICONS = ['circle-check', 'droplet', 'barbell', 'run', 'book', 'music', 'leaf', 'salad', 'moon', 'language', 'pencil', 'heart']
-const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
-
-function targetLabel(h: Habit) {
-  if (h.target.kind === 'daily') return 'Every day'
-  if (h.target.kind === 'weekly') return `${h.target.times}× a week`
-  return h.target.days.map((d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]).join(', ')
-}
-
-function HabitForm({ h }: { h?: Habit }) {
-  const kind = h?.target.kind || 'daily'
-  return (
-    <form action={saveHabit} className="form-grid">
-      {h && <input type="hidden" name="id" value={h.id} />}
-      <label className="field full">
-        Habit
-        <input type="text" name="name" defaultValue={h?.name || ''} required placeholder="Drink water" />
-      </label>
-      <label className="field">
-        How often
-        <select name="kind" defaultValue={kind}>
-          <option value="daily">Every day</option>
-          <option value="weekly">Times a week</option>
-          <option value="days">Specific days</option>
-        </select>
-      </label>
-      <label className="field">
-        Times a week
-        <input type="number" name="times" min={1} max={7} defaultValue={h?.target.kind === 'weekly' ? h.target.times : 3} />
-      </label>
-      <fieldset className="full" style={{ border: 'none', padding: 0, margin: 0 }}>
-        <legend className="small muted">Days (for specific days)</legend>
-        <div className="chips" style={{ marginTop: 4 }}>
-          {DOW.map((x, i) => (
-            <label key={i} className="chip">
-              <input type="checkbox" name="days" value={i} defaultChecked={h?.target.kind === 'days' && h.target.days.includes(i)} style={{ margin: 0 }} /> {x}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <label className="field">
-        Icon
-        <select name="icon" defaultValue={h?.icon || 'circle-check'}>
-          {ICONS.map((i) => (
-            <option key={i} value={i}>
-              {i}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        Nudge at
-        <input type="time" name="nudgeTime" defaultValue={h?.nudgeTime || ''} />
-      </label>
-      <button className="btn primary full">{h ? 'Save habit' : 'Add habit'}</button>
-    </form>
-  )
-}
-
 function Habits({ db, today }: { db: DB; today: string }) {
   const habits = db.habits.filter((h) => !h.archived)
   const archived = db.habits.filter((h) => h.archived)
   const last30 = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29))
+  const groups = groupOptions(db)
+  const sections = [
+    ...groups.filter((g) => habits.some((h) => h.groupId === g.id)).map((g) => ({ id: g.id, label: g.label })),
+    ...(habits.some((h) => !h.groupId || !groups.some((g) => g.id === h.groupId)) ? [{ id: '', label: habits.some((h) => h.groupId) ? 'Other habits' : '' }] : []),
+  ]
+  const inSection = (id: string) => habits.filter((h) => (id ? h.groupId === id : !h.groupId || !groups.some((g) => g.id === h.groupId)))
+
   return (
     <>
       <p className="small muted" style={{ margin: '12px 2px 0' }}>
         Missing one day is fine. Just don&apos;t miss twice in a row.
       </p>
-      <div className="stack" style={{ marginTop: 10 }}>
-        {habits.length === 0 && <div className="card empty">No habits yet. Add one below or type &quot;gym 3x a week&quot; in quick add.</div>}
-        {habits.map((h) => {
-          const { streak, atRisk } = habitStreak(db, h, today)
-          const doneToday = logStatus(db, h.id, today) === 'done'
-          const weekly = h.target.kind === 'weekly' ? `${weekDoneCount(db, h, today)}/${h.target.times} this week` : null
-          return (
-            <details key={h.id} className="card">
-              <summary className="disclosure">
-                <form action={toggleHabit} className="habit" style={{ width: 'auto' }}>
-                  <input type="hidden" name="id" value={h.id} />
-                  <input type="hidden" name="date" value={today} />
-                  <button className={doneToday ? 'done' : atRisk ? 'risk' : ''} aria-label={`Mark ${h.name} ${doneToday ? 'not done' : 'done'}`}>
-                    <Icon name={doneToday ? 'check' : h.icon} />
-                  </button>
-                </form>
-                <div className="grow" style={{ minWidth: 0 }}>
-                  <div className="row">
-                    <b className="grow truncate">{h.name}</b>
-                    {atRisk && <span className="tag warn">Don&apos;t miss twice</span>}
-                  </div>
-                  <div className="small muted">
-                    {targetLabel(h)} · {weekly || `${streak} ${h.target.kind === 'weekly' ? 'week' : 'day'} streak`}
-                    {weekly ? ` · ${streak} week streak` : ''}
-                  </div>
-                  <div className="heat" aria-label="Last 30 days">
-                    {last30.map((d) => {
-                      const st = logStatus(db, h.id, d)
-                      const due = habitDueOn(h, d) && d >= h.createdAt.slice(0, 10)
-                      return <span key={d} title={d} className={st === 'done' ? 'done' : st === 'skip' ? 'skip' : !due ? 'off' : ''} />
-                    })}
-                  </div>
-                </div>
-              </summary>
-              <div className="disclosure-body stack">
-                <div className="row wrap">
-                  <form action={toggleHabit}>
-                    <input type="hidden" name="id" value={h.id} />
-                    <input type="hidden" name="date" value={addDays(today, -1)} />
-                    <button className="btn small">{logStatus(db, h.id, addDays(today, -1)) === 'done' ? 'Undo yesterday' : 'Did it yesterday'}</button>
-                  </form>
-                  <form action={toggleHabit}>
-                    <input type="hidden" name="id" value={h.id} />
+      {habits.length === 0 && <div className="card empty" style={{ marginTop: 10 }}>No habits yet. Add one below or type &quot;gym 3x a week&quot; in quick add.</div>}
+      {sections.map((sec) => {
+        const list = inSection(sec.id)
+        const dueToday = list.filter((h) => habitActiveToday(db, h, today))
+        const doneToday = dueToday.filter((h) => logStatus(db, h.id, today) === 'done').length
+        const allDone = dueToday.length > 0 && doneToday === dueToday.length
+        return (
+          <section key={sec.id || 'none'} className="habit-group">
+            {sec.label && (
+              <div className="row habit-group-head">
+                <Icon name="stack-2" className="faint" />
+                <b className="grow truncate">{sec.label}</b>
+                {dueToday.length > 0 && (
+                  <span className="small muted">
+                    {doneToday}/{dueToday.length} today
+                  </span>
+                )}
+                {sec.id && dueToday.length > 1 && (
+                  <form action={completeHabitGroup}>
+                    <input type="hidden" name="groupId" value={sec.id} />
                     <input type="hidden" name="date" value={today} />
-                    <input type="hidden" name="status" value="skip" />
-                    <button className="btn small">{logStatus(db, h.id, today) === 'skip' ? 'Unskip today' : 'Skip today'}</button>
+                    {allDone && <input type="hidden" name="undo" value="1" />}
+                    <SaveButton className="btn small" savedText={allDone ? 'Cleared' : 'All done'}>
+                      {allDone ? 'Undo all' : 'Did all'}
+                    </SaveButton>
                   </form>
-                  <form action={archiveHabit} className="right">
-                    <input type="hidden" name="id" value={h.id} />
-                    <button className="btn small ghost">Archive</button>
-                  </form>
-                </div>
-                <HabitForm h={h} />
+                )}
               </div>
-            </details>
-          )
-        })}
-      </div>
+            )}
+            <div className="stack">
+              {list.map((h) => {
+                const { streak, atRisk } = habitStreak(db, h, today)
+                const st = logStatus(db, h.id, today)
+                const doneNow = st === 'done'
+                const goal = habitGoal(h)
+                const count = habitCount(db, h, today)
+                const due = habitActiveToday(db, h, today)
+                const weekly = h.target.kind === 'weekly' ? `${weekDoneCount(db, h, today)} of ${h.target.times} this week` : null
+                return (
+                  <details key={h.id} className="card">
+                    <summary className="disclosure">
+                      <HabitButton habit={h} date={today} done={doneNow} atRisk={atRisk} count={count} bare />
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="row">
+                          <b className="grow truncate">{h.name}</b>
+                          {atRisk && <span className="tag warn">don&apos;t miss twice</span>}
+                          {!due && !doneNow && <span className="tag neutral">{st === 'skip' ? 'skipped' : 'rest day'}</span>}
+                        </div>
+                        <div className="small muted">
+                          {scheduleLabel(h)}
+                          {goal > 1 ? ` · ${count}/${goal}${h.unit ? ` ${h.unit}` : ''} today` : ''}
+                          {' · '}
+                          {weekly ? `${weekly} · ${streak} wk streak` : `${streak} day streak`}
+                          {h.nudgeTime ? ` · ${h.nudgeTime}` : ''}
+                        </div>
+                        <div className="heat" aria-label="Last 30 days">
+                          {last30.map((d) => {
+                            const s2 = logStatus(db, h.id, d)
+                            const dueD = habitDueOn(h, d) && d >= h.createdAt.slice(0, 10)
+                            return <span key={d} title={d} className={s2 === 'done' ? 'done' : s2 === 'skip' ? 'skip' : !dueD ? 'off' : ''} />
+                          })}
+                        </div>
+                      </div>
+                    </summary>
+                    <div className="disclosure-body stack">
+                      <div className="row wrap">
+                        {goal > 1 && count > 0 && (
+                          <form action={undoHabitStep}>
+                            <input type="hidden" name="id" value={h.id} />
+                            <input type="hidden" name="date" value={today} />
+                            <button className="btn small">
+                              <Icon name="minus" /> One less
+                            </button>
+                          </form>
+                        )}
+                        <form action={toggleHabit}>
+                          <input type="hidden" name="id" value={h.id} />
+                          <input type="hidden" name="date" value={addDays(today, -1)} />
+                          <button className="btn small">{logStatus(db, h.id, addDays(today, -1)) === 'done' ? 'Undo yesterday' : 'Did it yesterday'}</button>
+                        </form>
+                        <form action={toggleHabit}>
+                          <input type="hidden" name="id" value={h.id} />
+                          <input type="hidden" name="date" value={today} />
+                          <input type="hidden" name="status" value="skip" />
+                          <button className="btn small">{st === 'skip' ? 'Unskip today' : 'Skip today'}</button>
+                        </form>
+                        <form action={archiveHabit} className="right">
+                          <input type="hidden" name="id" value={h.id} />
+                          <button className="btn small ghost">Archive</button>
+                        </form>
+                      </div>
+                      <HabitForm h={h} groups={groups} />
+                    </div>
+                  </details>
+                )
+              })}
+            </div>
+          </section>
+        )
+      })}
 
-      <details className="card" style={{ marginTop: 12 }}>
+      <details className="card" style={{ marginTop: 14 }}>
         <summary className="disclosure">
           <Icon name="plus" /> New habit
           <Icon name="chevron-right" className="chev" />
         </summary>
         <div className="disclosure-body">
-          <HabitForm />
+          <HabitForm groups={groups} />
         </div>
       </details>
 

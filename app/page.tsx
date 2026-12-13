@@ -1,8 +1,10 @@
 import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { daysBetween, nowHourMinute, prettyDate, relLabel, todayISO } from '@/lib/dates'
-import { agendaFor, giftsToOrder, habitActiveToday, habitStreak, logStatus, reachOut, topThree, upcomingEvents } from '@/lib/logic'
+import { agendaFor, giftsToOrder, habitActiveToday, habitCount, habitStreak, logStatus, reachOut, topThree, upcomingEvents } from '@/lib/logic'
 import { HabitButton, Icon, SectionTitle, TaskRow } from '@/components/ui'
+import MoodCheckin from '@/components/MoodCheckin'
+import { MOODS } from '@/lib/mood'
 import { loadDemoData } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -25,34 +27,91 @@ export default async function Home() {
   const nextCal = agendaFor(db, today, today).filter((a) => a.type === 'cal')
   const soon = upcomingEvents(db, today, 14).filter((u) => !gifts.some((g) => g.event.id === u.event.id))
   const isEmpty = !db.people.length && !db.tasks.length && !db.habits.length
+  const hidden = new Set(db.profile.homeSections || [])
+  const show = (k: string) => !hidden.has(k)
+  const moodToday = db.moods.filter((m) => m.date === today).sort((a, b) => b.time.localeCompare(a.time))[0]
 
   return (
     <main className="page">
       <p className="sub">{prettyDate(today)}</p>
-      <h1>{greeting()}</h1>
+      <h1 className="greet">
+        {greeting()}
+        {db.profile.name ? `, ${db.profile.name.split(' ')[0]}` : ''}
+      </h1>
 
       {!isEmpty && (() => {
         const open = db.tasks.filter((t) => t.status !== 'done')
-        const starred = open.filter((t) => t.pinned).length
+        const dueToday = open.filter((t) => (t.planned && t.planned <= today) || (t.due && t.due <= today))
         const doneToday = db.tasks.filter((t) => t.doneAt?.slice(0, 10) === today).length
+        const taskTotal = dueToday.length + doneToday
+        const habitsDone = habits.filter((h) => logStatus(db, h.id, today) === 'done').length
+        const timed = [
+          ...nextCal.map((c) => (c.type === 'cal' ? { time: c.time || '', title: c.title } : null)),
+          ...open.filter((t) => t.planned === today && t.time).map((t) => ({ time: t.time!, title: t.title })),
+        ]
+          .filter((x): x is { time: string; title: string } => Boolean(x && x.time && x.time >= nowHourMinute()))
+          .sort((a, b) => a.time.localeCompare(b.time))
+        const next = timed[0]
+        const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0)
+        const starred = open.filter((t) => t.pinned).length
         return (
-          <nav className="chips scroll" style={{ marginTop: 12 }} aria-label="Task lists">
-            <Link href="/plan?view=tasks" className="chip">
-              <Icon name="list-check" /> All tasks <span className="faint">{open.length}</span>
-            </Link>
-            <Link href="/plan?view=tasks&f=starred" className="chip">
-              <Icon name="star" /> Starred <span className="faint">{starred}</span>
-            </Link>
-            <Link href="/plan?view=tasks&f=groups" className="chip">
-              <Icon name="folders" /> Groups
-            </Link>
-            <Link href="/trips" className="chip">
-              <Icon name="plane" /> Trips
-            </Link>
-            <Link href="/plan?view=tasks&f=done" className="chip">
-              <Icon name="circle-check" /> Done <span className="faint">{doneToday} today</span>
-            </Link>
-          </nav>
+          <>
+            <div className="hero">
+              <div className="hero-stat">
+                <span className="hero-k">Tasks</span>
+                <b>
+                  {doneToday}
+                  <span>/{taskTotal}</span>
+                </b>
+                <span className="hero-bar">
+                  <i style={{ width: `${pct(doneToday, taskTotal)}%` }} />
+                </span>
+              </div>
+              <div className="hero-stat">
+                <span className="hero-k">Habits</span>
+                <b>
+                  {habitsDone}
+                  <span>/{habits.length}</span>
+                </b>
+                <span className="hero-bar">
+                  <i style={{ width: `${pct(habitsDone, habits.length)}%` }} />
+                </span>
+              </div>
+              <Link href="/plan" className="hero-next">
+                <span className="hero-k">Next</span>
+                {next ? (
+                  <>
+                    <b>{next.time}</b>
+                    <span className="truncate">{next.title}</span>
+                  </>
+                ) : (
+                  <>
+                    <b>Free</b>
+                    <span className="truncate">Nothing timed</span>
+                  </>
+                )}
+              </Link>
+            </div>
+
+            <nav className="shortcuts" aria-label="Shortcuts">
+              {(
+                [
+                  ['/plan?view=tasks', 'list-check', 'Tasks', open.length],
+                  ['/plan?view=tasks&f=starred', 'star', 'Starred', starred],
+                  ['/plan?view=tasks&f=groups', 'folders', 'Groups', null],
+                  ['/trips', 'plane', 'Trips', null],
+                  ['/food', 'tools-kitchen-2', 'Food', null],
+                  ['/mood', 'mood-smile', 'Mood', null],
+                ] as const
+              ).map(([href, icon, label, n]) => (
+                <Link key={href} href={href} className="shortcut">
+                  <i className={`ti ti-${icon}`} aria-hidden="true" />
+                  <span>{label}</span>
+                  {n ? <em>{n}</em> : null}
+                </Link>
+              ))}
+            </nav>
+          </>
         )
       })()}
 
@@ -83,7 +142,7 @@ export default async function Home() {
         </div>
       )}
 
-      {(() => {
+      {show('trip') && (() => {
         const next = db.projects
           .filter((p) => p.kind === 'trip' && !p.archived && p.startDate && (p.endDate || p.startDate) >= today && daysBetween(today, p.startDate) <= 45)
           .sort((a, b) => a.startDate!.localeCompare(b.startDate!))[0]
@@ -110,14 +169,43 @@ export default async function Home() {
         )
       })()}
 
-      <SectionTitle href="/plan?view=tasks" count={moreToday ? `+${moreToday} more` : undefined}>
-        Today&apos;s top 3
-      </SectionTitle>
-      <div className="list">
-        {top.length ? top.map((t) => <TaskRow key={t.id} task={t} today={today} />) : <div className="empty">Nothing due. Star a task to pin it here.</div>}
-      </div>
+      {show('top') && (
+        <>
+          <SectionTitle href="/plan?view=tasks" count={moreToday ? `+${moreToday} more` : undefined}>
+            Today&apos;s top 3
+          </SectionTitle>
+          <div className="list">
+            {top.length ? top.map((t) => <TaskRow key={t.id} task={t} today={today} />) : <div className="empty">Nothing due. Star a task to pin it here.</div>}
+          </div>
+        </>
+      )}
 
-      {nextCal.length > 0 && (
+      {show('mood') && !isEmpty && (
+        <>
+          <SectionTitle href="/mood">Mood</SectionTitle>
+          <div className="card pad">
+            {moodToday ? (
+              <Link href="/mood" className="row">
+                <span className={`mood-dot m${moodToday.mood}`}>
+                  <Icon name={MOODS[moodToday.mood - 1].icon} />
+                </span>
+                <span className="grow">
+                  {MOODS[moodToday.mood - 1].label} at {moodToday.time}
+                  {moodToday.triggers.length ? <span className="muted"> · {moodToday.triggers.slice(0, 2).join(', ')}</span> : null}
+                </span>
+                <span className="small muted">Check in again</span>
+              </Link>
+            ) : (
+              <>
+                <span className="small muted">How are you today?</span>
+                <MoodCheckin compact triggers={db.profile.moodTriggers} />
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {show('agenda') && nextCal.length > 0 && (
         <>
           <SectionTitle href="/plan">Calendar</SectionTitle>
           <div className="list">
@@ -135,7 +223,7 @@ export default async function Home() {
         </>
       )}
 
-      {habits.length > 0 && (
+      {show('habits') && habits.length > 0 && (
         <>
           <SectionTitle href="/plan?view=habits" count={`${habits.filter((h) => logStatus(db, h.id, today) === 'done').length} of ${habits.length}`}>
             Habits today
@@ -143,14 +231,14 @@ export default async function Home() {
           <div className="card pad">
             <div className="habits">
               {habits.map((h) => (
-                <HabitButton key={h.id} habit={h} done={logStatus(db, h.id, today) === 'done'} atRisk={habitStreak(db, h, today).atRisk} />
+                <HabitButton key={h.id} habit={h} done={logStatus(db, h.id, today) === 'done'} count={habitCount(db, h, today)} atRisk={habitStreak(db, h, today).atRisk} />
               ))}
             </div>
           </div>
         </>
       )}
 
-      {gifts.length > 0 && (
+      {show('gifts') && gifts.length > 0 && (
         <>
           <SectionTitle>Order by</SectionTitle>
           <div className="list">
@@ -185,7 +273,7 @@ export default async function Home() {
         </>
       )}
 
-      {(owe.length > 0 || reach.length > 0) && (
+      {show('people') && (owe.length > 0 || reach.length > 0) && (
         <>
           <SectionTitle href="/people">You owe an update</SectionTitle>
           <div className="chips">
@@ -206,7 +294,7 @@ export default async function Home() {
         </>
       )}
 
-      {waiting.length > 0 && (
+      {show('waiting') && waiting.length > 0 && (
         <>
           <SectionTitle href="/plan?view=tasks&f=waiting" count={waiting.length}>
             Waiting on

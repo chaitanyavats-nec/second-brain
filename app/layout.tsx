@@ -7,6 +7,8 @@ import SWRegister from '@/components/SWRegister'
 import SwipeNav from '@/components/SwipeNav'
 import Toaster from '@/components/Toaster'
 import { Suspense } from 'react'
+import { cookies } from 'next/headers'
+import Sidebar from '@/components/Sidebar'
 
 const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500', '700'], variable: '--font-mono' })
 
@@ -31,15 +33,18 @@ export const viewport: Viewport = {
   colorScheme: 'light dark',
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const t = (await cookies()).get('theme')?.value
+  const theme = t === 'light' || t === 'dark' ? t : 'system'
   return (
-    <html lang="en" className={mono.variable}>
+    <html lang="en" className={mono.variable} data-theme={theme === 'system' ? undefined : theme}>
       <body>
         {children}
         <Toaster />
         <Suspense fallback={null}>
           <SwipeNav />
         </Suspense>
+        <Sidebar initialTheme={theme} />
         <BottomNav />
         <SWRegister />
       </body>

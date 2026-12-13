@@ -22,6 +22,7 @@ function normalize(raw: Partial<DB> | null | undefined): DB {
     ...base,
     ...raw,
     settings: { ...base.settings, ...(raw.settings || {}) },
+    profile: { ...base.profile, ...(raw.profile || {}) },
   } as DB
 }
 

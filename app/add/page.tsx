@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { SaveButton } from '@/components/TaskControls'
 import EventFields from '@/components/EventFields'
+import HabitForm from '@/components/HabitForm'
 import { NoteEditor } from '@/components/Notes'
 import { GroupPicker, PersonPicker } from '@/components/Pickers'
 import { groupOptions, personOptions } from '@/lib/options'
@@ -9,7 +10,7 @@ import { relLabel, todayISO } from '@/lib/dates'
 import QuickAdd from '@/components/QuickAdd'
 import { Icon, SectionTitle } from '@/components/ui'
 import { QUICK_TYPES } from '@/lib/quicktypes'
-import { addIdea, addTask, quickNote, saveEvent, saveHabit } from '../actions'
+import { addIdea, addTask, quickNote, saveEvent } from '../actions'
 import { DB } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
@@ -202,29 +203,9 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
 
   if (type === 'habit')
     return (
-      <form action={saveHabit} className="card pad form-grid">
-        <input type="hidden" name="back" value="/plan?view=habits" />
-        <label className="field full">
-          Habit
-          <input type="text" name="name" required placeholder="Read 10 pages" autoFocus />
-        </label>
-        <label className="field">
-          How often
-          <select name="kind" defaultValue="daily">
-            <option value="daily">Every day</option>
-            <option value="weekly">Times a week</option>
-          </select>
-        </label>
-        <label className="field">
-          Times a week
-          <input type="number" name="times" min={1} max={7} defaultValue={3} />
-        </label>
-        <label className="field full">
-          Nudge me at
-          <input type="time" name="nudgeTime" />
-        </label>
-        <SaveButton className="btn primary full" savedText="Saved">Start habit</SaveButton>
-      </form>
+      <div className="card pad">
+        <HabitForm groups={groupOptions(db)} back="/plan?view=habits" />
+      </div>
     )
 
   return (

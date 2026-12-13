@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Habit, Task, taskLinks } from '@/lib/types'
 import { TaskCheck, TaskStar } from './TaskControls'
+import { TaskOpen } from './TaskEditor'
 import { notePreview } from '@/lib/notes'
 import { relLabel, todayISO, daysBetween } from '@/lib/dates'
 import { planTask, toggleHabit } from '@/app/actions'
@@ -25,7 +26,7 @@ export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: 
   return (
     <div className={`item bar ${task.area} ${done ? 'done' : ''}`}>
       <TaskCheck id={task.id} done={done} title={task.title} />
-      <div className="title">
+      <TaskOpen id={task.id}>
         <div className="truncate">
           {task.reminder && <Icon name="bell" className="faint" />} {task.title}
         </div>
@@ -46,7 +47,7 @@ export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: 
             )}
           </div>
         )}
-      </div>
+      </TaskOpen>
       {when && (
         <span className={`tag ${overdue ? 'danger' : task.due ? 'warn' : 'neutral'}`}>
           {task.due && !overdue ? 'Due ' : ''}
@@ -72,22 +73,37 @@ export function HabitButton({
   done,
   atRisk,
   label,
+  count = 0,
+  bare = false,
   date = todayISO(),
 }: {
   habit: Habit
   done: boolean
   atRisk?: boolean
   label?: string
+  count?: number
+  bare?: boolean
   date?: string
 }) {
+  const goal = Math.max(1, habit.goal || 1)
+  const pct = done ? 1 : Math.min(1, count / goal)
+  const C = 2 * Math.PI * 20
   return (
-    <form action={toggleHabit} className="habit">
+    <form action={toggleHabit} className="habit" style={bare ? { width: 'auto' } : undefined}>
       <input type="hidden" name="id" value={habit.id} />
       <input type="hidden" name="date" value={date} />
-      <button className={done ? 'done' : atRisk ? 'risk' : ''} aria-label={`${habit.name}: ${done ? 'done' : 'not done'}`}>
-        <Icon name={done ? 'check' : habit.icon} />
+      <button
+        className={`${done ? 'done' : atRisk ? 'risk' : ''} ${goal > 1 ? 'counted' : ''}`}
+        aria-label={`${habit.name}: ${goal > 1 ? `${count} of ${goal}` : done ? 'done' : 'not done'}`}
+      >
+        {goal > 1 && !done && (
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${C * pct} ${C}`} transform="rotate(-90 22 22)" strokeLinecap="round" />
+          </svg>
+        )}
+        {goal > 1 && !done && count > 0 ? <b className="habit-count">{count}</b> : <Icon name={done ? 'check' : habit.icon} />}
       </button>
-      <span className="name">{label || habit.name}</span>
+      {!bare && <span className="name">{label || habit.name}</span>}
     </form>
   )
 }

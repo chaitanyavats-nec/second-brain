@@ -4,8 +4,10 @@ import { revalidatePath } from 'next/cache'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { loadDb, mutate, newId } from '@/lib/db'
-import { todayISO, nowStamp } from '@/lib/dates'
-import { GiftStage, HabitTarget, ParsedItem, PushSub, taskGroupIds } from '@/lib/types'
+import { todayISO, nowStamp, nowHourMinute } from '@/lib/dates'
+import { HOME_SECTIONS } from '@/lib/home'
+import { GiftStage, HabitTarget, ParsedItem, PushSub, Task, taskGroupIds } from '@/lib/types'
+import { groupOptions, personOptions } from '@/lib/options'
 import { aiEnabled, askBrain, parseCapture, suggestGifts } from '@/lib/ai'
 import { classifyNote, splitClauses } from '@/lib/parse'
 import { markGifted, normalizeMd, sectionBullets, unboughtWishes, giftsGiven } from '@/lib/personmd'
@@ -174,6 +176,8 @@ export async function updateTask(form: FormData) {
     }
     t.notes = s(form, 'notes') || undefined
     if (form.has('personId')) t.personId = s(form, 'personId') || undefined
+    if (form.has('reminderField')) t.reminder = form.get('reminder') === 'on' ? true : undefined
+    if (form.has('pinnedField')) t.pinned = form.get('pinned') === 'on' ? true : undefined
     t.links = parseLinks(form)
     t.link = undefined
     const w = s(form, 'waitingOn')
@@ -228,10 +232,41 @@ export async function toggleHabit(form: FormData) {
   const date = s(form, 'date') || todayISO()
   const status = s(form, 'status') === 'skip' ? 'skip' : 'done'
   await mutate((db) => {
+    const h = db.habits.find((x) => x.id === id)
+    const goal = Math.max(1, h?.goal || 1)
     const i = db.habitLogs.findIndex((l) => l.habitId === id && l.date === date)
-    if (i >= 0 && db.habitLogs[i].status === status) db.habitLogs.splice(i, 1)
-    else if (i >= 0) db.habitLogs[i].status = status
-    else db.habitLogs.push({ habitId: id, date, status })
+    const cur = i >= 0 ? db.habitLogs[i] : undefined
+    if (status === 'skip') {
+      if (cur?.status === 'skip') db.habitLogs.splice(i, 1)
+      else if (cur) Object.assign(cur, { status: 'skip', count: 0 })
+      else db.habitLogs.push({ habitId: id, date, status: 'skip' })
+      return
+    }
+    // Counted habits step up one at a time; tapping a finished one clears the day.
+    const have = cur && cur.status === 'done' ? (cur.count ?? goal) : cur?.count ?? 0
+    if (cur?.status === 'done' && have >= goal) {
+      db.habitLogs.splice(i, 1)
+      return
+    }
+    const next = Math.min(goal, have + 1)
+    if (cur) Object.assign(cur, { status: 'done', count: next })
+    else db.habitLogs.push({ habitId: id, date, status: 'done', count: next })
+  })
+  refresh()
+}
+
+/** Step a counted habit back by one. */
+export async function undoHabitStep(form: FormData) {
+  const id = s(form, 'id')
+  const date = s(form, 'date') || todayISO()
+  await mutate((db) => {
+    const i = db.habitLogs.findIndex((l) => l.habitId === id && l.date === date)
+    if (i < 0) return
+    const h = db.habits.find((x) => x.id === id)
+    const goal = Math.max(1, h?.goal || 1)
+    const n = (db.habitLogs[i].count ?? goal) - 1
+    if (n <= 0) db.habitLogs.splice(i, 1)
+    else db.habitLogs[i].count = n
   })
   refresh()
 }
@@ -240,11 +275,16 @@ export async function saveHabit(form: FormData) {
   const id = s(form, 'id')
   const kind = s(form, 'kind')
   let target: HabitTarget = { kind: 'daily' }
-  if (kind === 'weekly') target = { kind: 'weekly', times: Math.max(1, Math.min(7, Number(s(form, 'times')) || 3)) }
+  if (kind === 'weekly') target = { kind: 'weekly', times: Math.max(1, Math.min(6, Number(s(form, 'times')) || 3)) }
   if (kind === 'days') {
-    const days = form.getAll('days').map(Number).filter((d) => d >= 0 && d <= 6)
-    target = { kind: 'days', days: days.length ? days : [1, 2, 3, 4, 5] }
+    const days = [...new Set(form.getAll('days').map(Number).filter((d) => d >= 0 && d <= 6))]
+    target = days.length === 7 || days.length === 0 ? { kind: 'daily' } : { kind: 'days', days }
   }
+  const groupId = await (async () => {
+    const g = s(form, 'groupId')
+    const newGroup = s(form, 'newGroup')
+    return g || newGroup ? { g, newGroup } : null
+  })()
   await mutate((db) => {
     let h = db.habits.find((x) => x.id === id)
     if (!h) {
@@ -256,9 +296,43 @@ export async function saveHabit(form: FormData) {
     h.icon = s(form, 'icon') || h.icon
     h.target = target
     h.nudgeTime = s(form, 'nudgeTime') || undefined
+    const goal = Math.round(Number(s(form, 'goal')) || 1)
+    h.goal = goal > 1 ? Math.min(goal, 99) : undefined
+    h.unit = h.goal ? s(form, 'unit') || undefined : undefined
+    if (form.has('groupField')) {
+      if (groupId?.newGroup) {
+        const ex = db.projects.find((p) => !p.archived && p.name.toLowerCase() === groupId.newGroup.toLowerCase())
+        if (ex) h.groupId = ex.id
+        else {
+          const pid = newId('pr_')
+          db.projects.push({ id: pid, name: groupId.newGroup, area: 'personal', kind: 'group', lastStep: '', nextStep: '', updatedAt: nowStamp() })
+          h.groupId = pid
+        }
+      } else h.groupId = groupId?.g || undefined
+    }
   })
   refresh()
   goBack(form)
+}
+
+/** Tick every habit in a group for the day (a routine done in one go). */
+export async function completeHabitGroup(form: FormData) {
+  const groupId = s(form, 'groupId')
+  const date = s(form, 'date') || todayISO()
+  const undo = s(form, 'undo') === '1'
+  await mutate((db) => {
+    for (const h of db.habits.filter((x) => !x.archived && (x.groupId || '') === groupId)) {
+      const i = db.habitLogs.findIndex((l) => l.habitId === h.id && l.date === date)
+      if (undo) {
+        if (i >= 0) db.habitLogs.splice(i, 1)
+        continue
+      }
+      const goal = Math.max(1, h.goal || 1)
+      if (i >= 0) Object.assign(db.habitLogs[i], { status: 'done', count: goal })
+      else db.habitLogs.push({ habitId: h.id, date, status: 'done', count: goal })
+    }
+  })
+  refresh()
 }
 
 export async function archiveHabit(form: FormData) {
@@ -888,4 +962,194 @@ export async function toggleTaskNoteLine(id: string, line: number, done: boolean
     t.notes = lines.join('\n')
   })
   refresh()
+}
+
+// ---------------- edit a task from anywhere ----------------
+
+export async function getTaskForEdit(id: string) {
+  const db = await loadDb()
+  const task = db.tasks.find((t) => t.id === id)
+  if (!task) return null
+  return { task, groups: groupOptions(db), people: personOptions(db) }
+}
+
+/** Same as updateTask but callable from the edit sheet without a page reload. */
+export async function saveTaskSheet(form: FormData) {
+  await updateTask(form)
+}
+
+export async function deleteTaskById(id: string) {
+  let removed: Task | undefined
+  await mutate((db) => {
+    removed = db.tasks.find((x) => x.id === id)
+    db.tasks = db.tasks.filter((x) => x.id !== id)
+  })
+  refresh()
+  return removed ?? null
+}
+
+export async function restoreTask(task: Task) {
+  await mutate((db) => {
+    if (!db.tasks.some((t) => t.id === task.id)) db.tasks.push(task)
+  })
+  refresh()
+}
+
+// ---------------- mood ----------------
+
+const listOf = (f: FormData, k: string) => [...new Set(f.getAll(k).map((v) => String(v).trim().toLowerCase()).filter(Boolean))]
+
+export async function logMood(form: FormData) {
+  const mood = Number(s(form, 'mood'))
+  if (!(mood >= 1 && mood <= 5)) return
+  const id = s(form, 'id')
+  const extraTriggers = s(form, 'newTrigger')
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)
+  await mutate((db) => {
+    const triggers = [...new Set([...listOf(form, 'triggers'), ...extraTriggers])]
+    const energy = Number(s(form, 'energy'))
+    const entry = {
+      mood: mood as 1 | 2 | 3 | 4 | 5,
+      energy: energy >= 1 && energy <= 3 ? (energy as 1 | 2 | 3) : undefined,
+      feelings: listOf(form, 'feelings'),
+      triggers,
+      text: s(form, 'text') || undefined,
+    }
+    const existing = db.moods.find((m) => m.id === id)
+    if (existing) Object.assign(existing, entry)
+    else db.moods.push({ id: newId('m_'), date: s(form, 'date') || todayISO(), time: s(form, 'time') || nowHourMinute(), createdAt: nowStamp(), ...entry })
+    // Remember new triggers so they show as chips next time.
+    const known = new Set(db.profile.moodTriggers || [])
+    for (const t of extraTriggers) known.add(t)
+    db.profile.moodTriggers = [...known]
+  })
+  refresh()
+  goBack(form)
+}
+
+export async function deleteMood(form: FormData) {
+  const id = s(form, 'id')
+  await mutate((db) => {
+    db.moods = db.moods.filter((m) => m.id !== id)
+  })
+  refresh()
+}
+
+// ---------------- food and places ----------------
+
+export async function logFood(form: FormData) {
+  const dish = s(form, 'dish')
+  if (!dish) return
+  const id = s(form, 'id')
+  await mutate((db) => {
+    let placeId = s(form, 'placeId') || undefined
+    const newPlace = s(form, 'newPlace')
+    if (placeId === '__new__') placeId = undefined
+    if (newPlace) {
+      const ex = db.places.find((p) => p.name.toLowerCase() === newPlace.toLowerCase())
+      if (ex) placeId = ex.id
+      else {
+        placeId = newId('pl_')
+        const kind = (s(form, 'placeKind') || 'restaurant') as 'restaurant'
+        db.places.push({ id: placeId, name: newPlace, kind, area: s(form, 'placeArea') || undefined, createdAt: nowStamp() })
+      }
+    }
+    const rating = Number(s(form, 'rating'))
+    const price = Number(s(form, 'price'))
+    const again = s(form, 'again')
+    const entry = {
+      dish,
+      placeId,
+      date: s(form, 'date') || todayISO(),
+      rating: rating >= 1 && rating <= 5 ? (rating as 1 | 2 | 3 | 4 | 5) : undefined,
+      again: again === 'yes' || again === 'maybe' || again === 'no' ? (again as 'yes') : undefined,
+      price: price > 0 ? price : undefined,
+      withIds: form.getAll('withIds').map(String).filter(Boolean),
+      notes: s(form, 'notes') || undefined,
+    }
+    const ex = db.food.find((f) => f.id === id)
+    if (ex) Object.assign(ex, entry)
+    else db.food.push({ id: newId('f_'), createdAt: nowStamp(), ...entry })
+  })
+  refresh()
+  goBack(form)
+}
+
+export async function deleteFood(form: FormData) {
+  const id = s(form, 'id')
+  await mutate((db) => {
+    db.food = db.food.filter((f) => f.id !== id)
+  })
+  refresh()
+}
+
+export async function savePlace(form: FormData) {
+  const id = s(form, 'id')
+  await mutate((db) => {
+    const p = db.places.find((x) => x.id === id)
+    if (!p) return
+    p.name = s(form, 'name') || p.name
+    p.area = s(form, 'area') || undefined
+    p.kind = (s(form, 'kind') || p.kind) as 'restaurant'
+    p.mapsUrl = cleanUrl(s(form, 'mapsUrl')) || undefined
+  })
+  refresh()
+}
+
+export async function deletePlace(form: FormData) {
+  const id = s(form, 'id')
+  await mutate((db) => {
+    db.places = db.places.filter((p) => p.id !== id)
+    for (const f of db.food) if (f.placeId === id) f.placeId = undefined
+  })
+  refresh()
+  redirect('/food')
+}
+
+// ---------------- profile and settings ----------------
+
+export async function saveProfile(form: FormData) {
+  await mutate((db) => {
+    if (form.has('name')) db.profile.name = s(form, 'name') || undefined
+    if (form.has('emoji')) db.profile.emoji = s(form, 'emoji') || undefined
+    if (form.has('weekStart')) db.profile.weekStart = s(form, 'weekStart') === '0' ? 0 : 1
+    if (form.has('homeField')) {
+      const shown = new Set(form.getAll('home').map(String))
+      db.profile.homeSections = HOME_SECTIONS.map((x) => x[0]).filter((k) => !shown.has(k))
+    }
+  })
+  refresh()
+}
+
+export async function setTheme(theme: 'system' | 'light' | 'dark') {
+  await mutate((db) => {
+    db.profile.theme = theme
+  })
+  const jar = await cookies()
+  jar.set('theme', theme, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
+  refresh()
+}
+
+export async function getSidebarData() {
+  const db = await loadDb()
+  const today = todayISO()
+  return {
+    profile: db.profile,
+    passwordOn: Boolean(process.env.APP_PASSWORD),
+    counts: {
+      tasks: db.tasks.filter((t) => t.status !== 'done').length,
+      trips: db.projects.filter((p) => p.kind === 'trip' && !p.archived && (p.endDate || '9999') >= today).length,
+      people: db.people.length,
+      food: db.food.length,
+      moodToday: db.moods.some((m) => m.date === today),
+    },
+  }
+}
+
+export async function logout() {
+  const jar = await cookies()
+  jar.delete(COOKIE)
+  redirect('/login')
 }

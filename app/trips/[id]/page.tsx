@@ -6,6 +6,8 @@ import { taskGroupIds } from '@/lib/types'
 import { Icon, TaskRow } from '@/components/ui'
 import { DateInput, SaveButton } from '@/components/TaskControls'
 import PrepCheck from '@/components/PrepCheck'
+import CopyText from '@/components/CopyText'
+import { tasksAsText } from '@/lib/astext'
 import { NoteEditor, NoteView } from '@/components/Notes'
 import { addPrep, addStop, addTask, convertToTrip, linkGroup, removePrep, removeStop, saveTrip } from '../../actions'
 
@@ -93,7 +95,10 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
         </div>
       )}
 
-      <h2>Before you go</h2>
+      <h2>
+        Before you go
+        {prep.length > 0 && <CopyText text={[`${trip.name}: before you go`, '', ...prep.map((c) => `- [${c.done ? 'x' : ' '}] ${c.text}`)].join('\n')} />}
+      </h2>
       <div className="list">
         {prep.length === 0 && (
           <form action={addPrep} className="item">
@@ -123,7 +128,21 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
         </form>
       </div>
 
-      <h2>Itinerary</h2>
+      <h2>
+        Itinerary
+        {stops.length > 0 && (
+          <CopyText
+            text={[
+              `${trip.name}${trip.destination ? `, ${trip.destination}` : ''}`,
+              ...dayKeys.flatMap((d) => [
+                '',
+                d ? `Day ${days.indexOf(d) + 1} · ${prettyDate(d, false)}` : 'No date yet',
+                ...(byDay.get(d) || []).map((st) => `- ${st.time ? `${st.time} ` : ''}${st.text}${st.place ? ` (${st.place})` : ''}`),
+              ]),
+            ].join('\n')}
+          />
+        )}
+      </h2>
       <div className="stack">
         {dayKeys.length === 0 && <div className="card empty">Add dates to the trip to plan it day by day, or add a stop below.</div>}
         {dayKeys.map((d, i) => (
@@ -186,7 +205,10 @@ export default async function TripPage({ params }: { params: Promise<{ id: strin
         </form>
       </div>
 
-      <h2>To do for this trip</h2>
+      <h2>
+        To do for this trip
+        {tasks.length > 0 && <CopyText text={tasksAsText(`${trip.name}: to do`, tasks, today)} />}
+      </h2>
       <div className="list">
         {tasks.map((t) => (
           <TaskRow key={t.id} task={t} today={today} showPlan />

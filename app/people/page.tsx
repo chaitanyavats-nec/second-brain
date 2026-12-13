@@ -1,3 +1,4 @@
+import CopyText from '@/components/CopyText'
 import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { daysBetween, nextOccurrence, relLabel, todayISO } from '@/lib/dates'
@@ -37,6 +38,13 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
           <h1>People</h1>
           <p className="sub">{db.people.length} people</p>
         </div>
+        {list && rows.length > 0 && (
+          <CopyText
+            className="btn small"
+            label={`Copy ${list}`}
+            text={[list, '', ...rows.map(({ p }) => `- ${p.name}${p.phone ? ` · ${p.phone}` : ''}`)].join('\n')}
+          />
+        )}
       </div>
 
       <form className="row" style={{ marginTop: 10 }}>

@@ -115,6 +115,10 @@ export interface Habit {
   icon: string
   target: HabitTarget
   nudgeTime?: string // HH:MM
+  groupId?: string // same groups as tasks
+  goal?: number // times per day, e.g. 8 glasses; default 1
+  unit?: string // "glasses", "pages"
+  order?: number
   archived?: boolean
   createdAt: string
 }
@@ -123,6 +127,7 @@ export interface HabitLog {
   habitId: string
   date: string
   status: 'done' | 'skip'
+  count?: number // progress toward goal on that day
 }
 
 export interface CalEvent {
@@ -161,6 +166,49 @@ export interface Idea {
   createdAt: string
 }
 
+export interface MoodEntry {
+  id: string
+  date: string // YYYY-MM-DD
+  time: string // HH:MM
+  mood: 1 | 2 | 3 | 4 | 5 // 1 awful … 5 great
+  energy?: 1 | 2 | 3 // low, okay, high
+  feelings: string[] // anxious, calm, proud…
+  triggers: string[] // work, sleep, family…
+  text?: string
+  createdAt: string
+}
+
+export interface Place {
+  id: string
+  name: string
+  kind: 'restaurant' | 'cafe' | 'street' | 'bar' | 'bakery' | 'home' | 'other'
+  area?: string // neighbourhood or city
+  mapsUrl?: string
+  createdAt: string
+}
+
+export interface FoodLog {
+  id: string
+  date: string
+  dish: string
+  placeId?: string
+  rating?: 1 | 2 | 3 | 4 | 5
+  again?: 'yes' | 'maybe' | 'no' // would order it again
+  price?: number
+  withIds?: string[] // people who were there
+  notes?: string
+  createdAt: string
+}
+
+export interface Profile {
+  name?: string
+  emoji?: string
+  theme?: 'system' | 'light' | 'dark'
+  weekStart?: 0 | 1
+  homeSections?: string[] // hidden sections on Home
+  moodTriggers?: string[] // extra triggers the owner added
+}
+
 export interface PushSub {
   endpoint: string
   keys: { p256dh: string; auth: string }
@@ -179,6 +227,10 @@ export interface DB {
   ideas: Idea[]
   reviews: string[] // dates a weekly review was completed
   pushSubs: PushSub[]
+  moods: MoodEntry[]
+  places: Place[]
+  food: FoodLog[]
+  profile: Profile
   settings: { lastSync?: string; sentNudges: string[] }
 }
 
@@ -196,6 +248,10 @@ export function emptyDb(): DB {
     ideas: [],
     reviews: [],
     pushSubs: [],
+    moods: [],
+    places: [],
+    food: [],
+    profile: {},
     settings: { sentNudges: [] },
   }
 }

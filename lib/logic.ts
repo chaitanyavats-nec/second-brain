@@ -147,18 +147,45 @@ export function applyItems(db: DB, items: ParsedItem[], today = todayISO()): str
 // ---------------- habits ----------------
 
 export function habitDueOn(h: Habit, date: string): boolean {
-  if (h.target.kind === 'days') return h.target.days.includes(weekday(date))
+  if (h.target.kind === 'days') return h.target.days.length === 0 || h.target.days.includes(weekday(date))
   return true
 }
 
+/** done only once the day's goal is reached; a partly counted day is null. */
 export function logStatus(db: DB, habitId: string, date: string): 'done' | 'skip' | null {
-  return db.habitLogs.find((l) => l.habitId === habitId && l.date === date)?.status ?? null
+  const l = db.habitLogs.find((x) => x.habitId === habitId && x.date === date)
+  if (!l) return null
+  if (l.status === 'skip') return 'skip'
+  if (l.count === undefined) return 'done'
+  const h = db.habits.find((x) => x.id === habitId)
+  return l.count >= Math.max(1, h?.goal || 1) ? 'done' : null
+}
+
+/** How far into today's goal (e.g. 3 of 8 glasses). */
+export function habitCount(db: DB, h: Habit, date: string): number {
+  const l = db.habitLogs.find((x) => x.habitId === h.id && x.date === date)
+  if (!l || l.status === 'skip') return 0
+  return l.count ?? (l.status === 'done' ? habitGoal(h) : 0)
+}
+
+export const habitGoal = (h: Habit) => Math.max(1, h.goal || 1)
+
+/** Plain label for the schedule. */
+export function scheduleLabel(h: Habit): string {
+  const t = h.target
+  if (t.kind === 'daily') return 'Every day'
+  if (t.kind === 'weekly') return t.times >= 7 ? 'Every day' : `${t.times}× a week, any days`
+  const d = [...t.days].sort()
+  if (d.length === 7) return 'Every day'
+  if (d.join() === '1,2,3,4,5') return 'Weekdays'
+  if (d.join() === '0,6') return 'Weekends'
+  return d.map((x) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][x]).join(' ')
 }
 
 export function weekDoneCount(db: DB, h: Habit, date: string): number {
   const start = startOfWeek(date)
   const end = addDays(start, 6)
-  return db.habitLogs.filter((l) => l.habitId === h.id && l.status === 'done' && l.date >= start && l.date <= end).length
+  return db.habitLogs.filter((l) => l.habitId === h.id && l.date >= start && l.date <= end && logStatus(db, h.id, l.date) === 'done').length
 }
 
 /** Is this habit something to do today? Weekly targets stop showing once met. */
