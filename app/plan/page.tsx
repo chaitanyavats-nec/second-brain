@@ -5,7 +5,7 @@ import { agendaFor, dayLoad, habitActiveToday, habitCount, habitDueOn, habitGoal
 import HabitForm from '@/components/HabitForm'
 import CopyText from '@/components/CopyText'
 import { groupAsText, tasksAsText } from '@/lib/astext'
-import { DB, Habit, Project, taskGroupIds, taskLinks } from '@/lib/types'
+import { DB, Habit, Project, shadeOf, taskGroupIds, taskLinks } from '@/lib/types'
 import { DateInput, SaveButton } from '@/components/TaskControls'
 import { GroupPicker, PersonPicker } from '@/components/Pickers'
 import { NoteEditor } from '@/components/Notes'
@@ -508,7 +508,7 @@ function Groups({ db, today }: { db: DB; today: string }) {
         return (
           <section key={g.id} className="list">
             <div className="group-head">
-              {g.kind === 'trip' ? <Icon name="plane" className="faint" /> : <span className={`dot-mark ${g.area}`} />}
+              {g.kind === 'trip' ? <Icon name="plane" className="faint" /> : <span className={`dot-mark gshade g${shadeOf(g.id)}`} />}
               <b className="truncate">{g.name}</b>
               <span className="small muted">
                 {c.done}/{c.all}
@@ -636,7 +636,7 @@ function Habits({ db, today }: { db: DB; today: string }) {
           <section key={sec.id || 'none'} className="habit-group">
             {sec.label && (
               <div className="row habit-group-head">
-                <Icon name="stack-2" className="faint" />
+                {sec.id ? <span className={`dot-mark gshade g${shadeOf(sec.id)}`} /> : <Icon name="stack-2" className="faint" />}
                 <b className="grow truncate">{sec.label}</b>
                 {dueToday.length > 0 && (
                   <span className="small muted">

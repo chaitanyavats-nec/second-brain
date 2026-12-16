@@ -37,8 +37,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const t = (await cookies()).get('theme')?.value
   const theme = t === 'light' || t === 'dark' ? t : 'system'
   return (
-    <html lang="en" className={mono.variable} data-theme={theme === 'system' ? undefined : theme}>
+    <html lang="en" className={mono.variable} data-theme={theme === 'system' ? undefined : theme} suppressHydrationWarning>
       <body>
+        {/* Splash once per app launch; later navigations skip it. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{var d=document.documentElement;if(!sessionStorage.getItem('sb-splash')){sessionStorage.setItem('sb-splash','1');d.classList.add('splash');setTimeout(function(){d.classList.remove('splash')},2300)}}catch(e){}`,
+          }}
+        />
+        <div id="splash" aria-hidden="true">
+          <div className="splash-mark">
+            {Array.from({ length: 9 }, (_, i) => (
+              <span key={i} style={{ ['--d' as string]: `${[0, 1, 2, 1, 2, 3, 2, 3, 4][i] * 70}ms` }} />
+            ))}
+          </div>
+          <div className="splash-word">second brain</div>
+        </div>
         {children}
         <Toaster />
         <Suspense fallback={null}>

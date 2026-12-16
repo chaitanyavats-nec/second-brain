@@ -265,3 +265,11 @@ export function taskLinks(t: Task): string[] {
 export function taskGroupIds(t: Task): string[] {
   return [...new Set([...(t.projectIds || []), ...(t.projectId ? [t.projectId] : [])])]
 }
+
+/** Stable shade index (0-5) for a group, so each group keeps its colour. */
+export function shadeOf(id?: string): number {
+  if (!id) return -1
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  return h % 6
+}

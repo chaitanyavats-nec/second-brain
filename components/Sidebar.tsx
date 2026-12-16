@@ -13,16 +13,16 @@ type Data = Awaited<ReturnType<typeof getSidebarData>>
 type Theme = 'system' | 'light' | 'dark'
 
 const NAV = [
-  ['/', 'home', 'Home'],
-  ['/people', 'users', 'People'],
-  ['/plan', 'calendar', 'Agenda'],
-  ['/plan?view=tasks', 'checklist', 'Tasks'],
-  ['/plan?view=tasks&f=groups', 'folders', 'Groups'],
-  ['/plan?view=habits', 'repeat', 'Habits'],
-  ['/trips', 'plane', 'Trips'],
-  ['/food', 'tools-kitchen-2', 'Food'],
-  ['/mood', 'mood-smile', 'Mood'],
-  ['/brain', 'brain', 'Brain'],
+  ['/', 'home', 'Home', 'task'],
+  ['/people', 'users', 'People', 'people'],
+  ['/plan', 'calendar', 'Agenda', 'task'],
+  ['/plan?view=tasks', 'checklist', 'Tasks', 'task'],
+  ['/plan?view=tasks&f=groups', 'folders', 'Groups', 'task'],
+  ['/plan?view=habits', 'repeat', 'Habits', 'habit'],
+  ['/trips', 'plane', 'Trips', 'trip'],
+  ['/food', 'tools-kitchen-2', 'Food', 'food'],
+  ['/mood', 'mood-smile', 'Mood', 'mood'],
+  ['/brain', 'brain', 'Brain', 'brain'],
 ] as const
 
 const EMOJI = ['🙂', '😎', '🌿', '🎨', '☕', '🧠', '🌙', '⚡', '🐼', '🦊']
@@ -35,6 +35,14 @@ function applyTheme(t: Theme) {
 
 export default function Sidebar({ initialTheme }: { initialTheme: Theme }) {
   const [open, setOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const close = () => {
+    setClosing(true)
+    setTimeout(() => {
+      setOpen(false)
+      setClosing(false)
+    }, 230)
+  }
   const [data, setData] = useState<Data | null>(null)
   const [theme, setThemeState] = useState<Theme>(initialTheme)
   const [profile, setProfile] = useState<Profile>({})
@@ -48,7 +56,7 @@ export default function Sidebar({ initialTheme }: { initialTheme: Theme }) {
       setData(d)
       setProfile(d.profile)
     })
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', onKey)
     document.body.classList.add('sheet-open')
     return () => {
@@ -73,7 +81,7 @@ export default function Sidebar({ initialTheme }: { initialTheme: Theme }) {
       </button>
       {open &&
         createPortal(
-          <div className="drawer-scrim" onClick={() => setOpen(false)}>
+          <div className={`drawer-scrim ${closing ? 'closing' : ''}`} onClick={close}>
             <aside className="drawer" role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
               <div className="row">
                 <span className="drawer-avatar">{profile.emoji || (profile.name ? profile.name[0].toUpperCase() : <i className="ti ti-user" aria-hidden="true" />)}</span>
@@ -85,14 +93,14 @@ export default function Sidebar({ initialTheme }: { initialTheme: Theme }) {
                     {data ? `${data.counts.tasks} open tasks · ${data.counts.people} people` : 'Loading…'}
                   </span>
                 </div>
-                <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close menu">
+                <button type="button" className="icon-btn" onClick={close} aria-label="Close menu">
                   <i className="ti ti-x" aria-hidden="true" />
                 </button>
               </div>
 
               <nav className="drawer-nav" aria-label="All sections">
-                {NAV.map(([href, icon, label]) => (
-                  <Link key={href} href={href} className={path === href.split('?')[0] && (href.includes('?') ? false : true) ? 'on' : ''}>
+                {NAV.map(([href, icon, label, hue], i) => (
+                  <Link key={href} href={href} style={{ ['--i' as string]: i }} className={`hue-${hue} ${path === href.split('?')[0] && !href.includes('?') ? 'on' : ''}`}>
                     <i className={`ti ti-${icon}`} aria-hidden="true" />
                     <span className="grow">{label}</span>
                     {label === 'Trips' && data?.counts.trips ? <span className="small muted">{data.counts.trips}</span> : null}

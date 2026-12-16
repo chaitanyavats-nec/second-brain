@@ -4,28 +4,41 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { useFormStatus } from 'react-dom'
 import { setTaskDone, setTaskPinned } from '@/app/actions'
 import { toast } from '@/lib/toast'
+import { completeTask } from '@/lib/motion'
 
 export function TaskCheck({ id, done, title }: { id: string; done: boolean; title: string }) {
   const [on, setOn] = useState(done)
   const [, start] = useTransition()
+  const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => setOn(done), [done])
-  const flip = (next: boolean) => {
-    setOn(next)
+  const save = (next: boolean) =>
     start(async () => {
       await setTaskDone(id, next)
     })
-  }
   return (
     <button
+      ref={btn}
       type="button"
-      className="icon-btn"
+      className="icon-btn task-check"
       aria-label={on ? 'Mark not done' : 'Mark done'}
-      onClick={(e) => {
+      onClick={async (e) => {
         e.preventDefault()
         e.stopPropagation()
         const next = !on
-        flip(next)
-        toast({ text: next ? `Done: ${title}` : `Reopened: ${title}`, undo: () => flip(!next) })
+        setOn(next)
+        if (next) {
+          // Play the check-off, then save, so the list doesn't jump mid-animation.
+          const row = (btn.current?.closest('.swipe-row') || btn.current?.closest('.item')) as HTMLElement | null
+          if (row) await completeTask(row)
+        }
+        save(next)
+        toast({
+          text: next ? `Done: ${title}` : `Reopened: ${title}`,
+          undo: () => {
+            setOn(!next)
+            save(!next)
+          },
+        })
       }}
     >
       <i className={`ti ti-${on ? 'square-check-filled' : 'square'} check ${on ? 'on' : ''}`} aria-hidden="true" />

@@ -1,7 +1,9 @@
 import Link from 'next/link'
-import { Habit, Task, taskLinks } from '@/lib/types'
+import { Habit, Task, shadeOf, taskGroupIds, taskLinks } from '@/lib/types'
 import { TaskCheck, TaskStar } from './TaskControls'
 import { TaskOpen } from './TaskEditor'
+import SwipeRow from './SwipeRow'
+import HabitTap from './HabitTap'
 import { notePreview } from '@/lib/notes'
 import { relLabel, todayISO, daysBetween } from '@/lib/dates'
 import { planTask, toggleHabit } from '@/app/actions'
@@ -18,21 +20,24 @@ export function initials(name: string) {
     .join('')
 }
 
-export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: Task; showPlan?: boolean; today?: string }) {
+export function TaskRow({ task, showPlan = false, today = todayISO(), who }: { task: Task; showPlan?: boolean; today?: string; who?: string }) {
   const done = task.status === 'done'
   const when = task.due || task.planned
   const overdue = !done && when && when < today
   const links = taskLinks(task)
+  const shade = shadeOf(taskGroupIds(task)[0])
   return (
-    <div className={`item bar ${task.area} ${done ? 'done' : ''}`}>
+    <SwipeRow id={task.id} title={task.title}>
+    <div className={`item bar ${task.area}${shade >= 0 ? ` g${shade}` : ''} ${done ? 'done' : ''}`}>
       <TaskCheck id={task.id} done={done} title={task.title} />
       <TaskOpen id={task.id}>
         <div className="truncate">
           {task.reminder && <Icon name="bell" className="faint" />} {task.title}
         </div>
         {task.notes && <div className="small faint truncate">{notePreview(task.notes)}</div>}
-        {(task.waitingOn || task.time || links.length > 0) && (
+        {(task.waitingOn || task.time || links.length > 0 || who) && (
           <div className="small muted task-meta">
+            {who && <span className="who">for {who}</span>}
             {task.time && <span>{task.time} </span>}
             {links.map((l) => (
               <a key={l} href={l} target="_blank" rel="noreferrer">
@@ -65,6 +70,7 @@ export function TaskRow({ task, showPlan = false, today = todayISO() }: { task: 
       )}
       {!done && <TaskStar id={task.id} pinned={Boolean(task.pinned)} />}
     </div>
+    </SwipeRow>
   )
 }
 
@@ -92,9 +98,10 @@ export function HabitButton({
     <form action={toggleHabit} className="habit" style={bare ? { width: 'auto' } : undefined}>
       <input type="hidden" name="id" value={habit.id} />
       <input type="hidden" name="date" value={date} />
-      <button
+      <HabitTap
+        completes={!done && count + 1 >= goal}
         className={`${done ? 'done' : atRisk ? 'risk' : ''} ${goal > 1 ? 'counted' : ''}`}
-        aria-label={`${habit.name}: ${goal > 1 ? `${count} of ${goal}` : done ? 'done' : 'not done'}`}
+        label={`${habit.name}: ${goal > 1 ? `${count} of ${goal}` : done ? 'done' : 'not done'}`}
       >
         {goal > 1 && !done && (
           <svg viewBox="0 0 44 44" aria-hidden="true">
@@ -102,7 +109,7 @@ export function HabitButton({
           </svg>
         )}
         {goal > 1 && !done && count > 0 ? <b className="habit-count">{count}</b> : <Icon name={done ? 'check' : habit.icon} />}
-      </button>
+      </HabitTap>
       {!bare && <span className="name">{label || habit.name}</span>}
     </form>
   )
@@ -130,9 +137,9 @@ export function Ring({ value, max }: { value: number; max: number }) {
   )
 }
 
-export function SectionTitle({ children, href, count }: { children: React.ReactNode; href?: string; count?: React.ReactNode }) {
+export function SectionTitle({ children, href, count, hue }: { children: React.ReactNode; href?: string; count?: React.ReactNode; hue?: string }) {
   return (
-    <h2>
+    <h2 className={hue ? `hue-${hue}` : undefined}>
       {children}
       {count !== undefined && <span className="count">{count}</span>}
       {href && (

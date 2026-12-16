@@ -711,3 +711,132 @@ html[data-theme='dark'] .hero-bar, html[data-theme='dark'] .hero-next { backgrou
 .shortcut i { font-size: 20px; }
 .shortcut em { position: absolute; top: 10px; right: 12px; font-style: normal; font-size: 11px; color: var(--ink-2); }
 .shortcut:active { transform: scale(0.97); }
+
+/* ---------- colour system: a hue per part of the app, shades per group ---------- */
+:root {
+  --h-task: #2a17d6; --h-people: #e4572e; --h-habit: #138a5e; --h-trip: #1479c4; --h-food: #c77a06; --h-mood: #c2338a; --h-brain: #7b3fe4;
+  --g0: #2a17d6; --g1: #1f5fd1; --g2: #6a5cf0; --g3: #13337f; --g4: #8f6ff2; --g5: #2b8bd8;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) { --h-task: #8f80ff; --h-people: #ff8a6b; --h-habit: #4fd1a0; --h-trip: #5cb6ff; --h-food: #f4b740; --h-mood: #f07ac0; --h-brain: #b28cff;
+    --g0: #8f80ff; --g1: #6aa2ff; --g2: #b3a8ff; --g3: #5b6fe0; --g4: #d0b8ff; --g5: #7fd0ff; }
+}
+html[data-theme='dark'] { --h-task: #8f80ff; --h-people: #ff8a6b; --h-habit: #4fd1a0; --h-trip: #5cb6ff; --h-food: #f4b740; --h-mood: #f07ac0; --h-brain: #b28cff;
+  --g0: #8f80ff; --g1: #6aa2ff; --g2: #b3a8ff; --g3: #5b6fe0; --g4: #d0b8ff; --g5: #7fd0ff; }
+
+.hue-task { --hue: var(--h-task); } .hue-people { --hue: var(--h-people); } .hue-habit { --hue: var(--h-habit); }
+.hue-trip { --hue: var(--h-trip); } .hue-food { --hue: var(--h-food); } .hue-mood { --hue: var(--h-mood); } .hue-brain { --hue: var(--h-brain); }
+.g0 { --gc: var(--g0); } .g1 { --gc: var(--g1); } .g2 { --gc: var(--g2); } .g3 { --gc: var(--g3); } .g4 { --gc: var(--g4); } .g5 { --gc: var(--g5); }
+
+/* shortcut tiles and sidebar: icon sits on a soft wash of its section's hue */
+.shortcut[class*='hue-'] i, .drawer-nav a[class*='hue-'] i { color: var(--hue); background: color-mix(in srgb, var(--hue) 14%, transparent); border-radius: 10px; padding: 6px; font-size: 18px; }
+.shortcut[class*='hue-'] { color: var(--text); }
+.drawer-nav a[class*='hue-'] i { padding: 4px; font-size: 16px; border-radius: 8px; }
+.drawer-nav a.on[class*='hue-'] { background: var(--hue); }
+.drawer-nav a.on[class*='hue-'] i { color: #fff; background: rgba(255, 255, 255, 0.18); }
+/* section headings carry their hue as a small mark */
+h2[class*='hue-']::before { content: ''; width: 8px; height: 8px; border-radius: 3px; background: var(--hue); flex-shrink: 0; }
+/* groups: task rows and headers use their group's shade */
+.item.bar[class*=' g']::before { background: var(--gc); }
+.dot-mark[class*=' g'], .dot-mark.gshade { background: var(--gc) !important; }
+.group-chip { background: color-mix(in srgb, var(--gc) 13%, transparent); color: var(--gc); border-radius: 8px; padding: 1px 6px; font-size: 11px; white-space: nowrap; }
+/* habits are green, mood magenta, trips sky, food amber, people coral */
+.habit button { border-color: var(--h-habit); color: var(--h-habit); }
+.habit button.done { background: var(--h-habit); border-color: var(--h-habit); color: #fff; }
+.heat span.done { background: var(--h-habit); }
+.trip-icon { background: var(--h-trip); }
+.place-icon { background: color-mix(in srgb, var(--h-food) 14%, transparent); color: var(--h-food); }
+.stars button.on { color: var(--h-food); }
+.avatar { background: color-mix(in srgb, var(--h-people) 16%, transparent); color: var(--h-people); }
+
+/* ---------- task check-off motion ---------- */
+.item { position: relative; }
+.item .task-open .truncate { background-image: linear-gradient(var(--hue-line, var(--h-task)), var(--hue-line, var(--h-task))); background-repeat: no-repeat; background-position: 0 55%; background-size: 0% 2px; }
+.item.completing { overflow: hidden; }
+.item.completing .task-open .truncate { animation: strike 420ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards, fade-ink 420ms ease-out 200ms forwards; }
+.item.completing::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--h-habit) 22%, transparent), color-mix(in srgb, var(--h-habit) 8%, transparent));
+  transform-origin: left; transform: scaleX(0); animation: wash 520ms cubic-bezier(0.22, 1, 0.36, 1) 60ms forwards; pointer-events: none; border-radius: inherit; }
+.item.completing .task-check i { animation: pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1); color: var(--h-habit); }
+.item.completing .task-check { position: relative; }
+.item.completing .task-check::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; border: 2px solid var(--h-habit); animation: burst 500ms ease-out forwards; }
+.item.completing { --hue-line: var(--h-habit); }
+@keyframes strike { to { background-size: 100% 2px; } }
+@keyframes fade-ink { to { color: var(--ink-soft); } }
+@keyframes wash { to { transform: scaleX(1); } }
+@keyframes pop { 0% { transform: scale(0.5); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+@keyframes burst { from { transform: scale(0.6); opacity: 1; } to { transform: scale(2.2); opacity: 0; } }
+
+/* ---------- swipe to delete ---------- */
+.swipe-row { position: relative; overflow: hidden; }
+.swipe-layer { position: relative; z-index: 1; background: var(--surface); touch-action: pan-y; will-change: transform; }
+.swipe-bin { position: absolute; top: 0; bottom: 0; right: 0; width: 84px; border: 0; background: #e5383b; color: #fff; font-size: 22px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; }
+.swipe-row.open .swipe-bin i { animation: pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+/* ---------- habit celebration particles ---------- */
+.fx-layer { position: fixed; width: 0; height: 0; z-index: 300; pointer-events: none; }
+.fx-dot { position: absolute; left: 0; top: 0; width: 7px; height: 7px; }
+.fx-ring { position: absolute; left: 0; top: 0; width: 46px; height: 46px; border-radius: 50%; border: 3px solid currentColor; box-sizing: border-box; }
+.fx-icon { position: absolute; left: 0; top: 0; font-size: 16px; }
+.fx-streak { position: absolute; left: 0; top: 0; width: 3px; height: 12px; border-radius: 3px; transform-origin: 50% 100%; }
+.fx-emoji { position: absolute; left: 0; top: 0; font-size: 20px; }
+@media (prefers-reduced-motion: reduce) { .item.completing *, .item.completing::after { animation: none !important; } }
+.swipe-row:not(:first-child) > .swipe-layer > .item { border-top: 1px dotted var(--border-strong); }
+
+/* ---------- sidebar motion ---------- */
+.drawer { animation: drawer-in 340ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+.drawer-scrim.closing { animation: fade-out 230ms ease-in forwards; }
+.drawer-scrim.closing .drawer { animation: drawer-out 230ms cubic-bezier(0.5, 0, 0.75, 0) forwards; }
+@keyframes drawer-out { to { transform: translateX(-100%); } }
+@keyframes fade-out { to { opacity: 0; } }
+.drawer > * { animation: rise-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.drawer > *:nth-child(2) { animation-delay: 60ms; } .drawer > *:nth-child(3) { animation-delay: 120ms; }
+.drawer > *:nth-child(4) { animation-delay: 170ms; } .drawer > *:nth-child(5) { animation-delay: 210ms; }
+.drawer-nav a { animation: rise-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(80ms + var(--i, 0) * 22ms); }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+.menu-btn { transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.menu-btn:active { transform: scale(0.88); }
+.sheet { animation: sheet-up 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .drawer, .drawer *, .drawer-scrim, .sheet { animation: none !important; } }
+
+/* ---------- splash and entrance ---------- */
+#splash { display: none; }
+html.splash #splash { display: flex; position: fixed; inset: 0; z-index: 1000; background: var(--bg); flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  animation: splash-out 420ms cubic-bezier(0.5, 0, 0.75, 0) 1050ms forwards; }
+.splash-mark { display: grid; grid-template-columns: repeat(3, 14px); gap: 9px; }
+.splash-mark span { width: 14px; height: 14px; border-radius: 50%; background: var(--h-task); animation: dot-in 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both; animation-delay: var(--d); }
+.splash-mark span:nth-child(3n + 2) { background: var(--h-mood); }
+.splash-mark span:nth-child(5) { background: var(--h-habit); }
+.splash-word { font-size: 14px; letter-spacing: 0.08em; color: var(--h-task); animation: rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 420ms both; }
+@keyframes dot-in { from { transform: scale(0); opacity: 0; } }
+@keyframes splash-out { to { opacity: 0; transform: scale(1.06); visibility: hidden; } }
+
+/* page sections arrive one group after another, quickly */
+.page > * { animation: rise-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.page > :nth-child(2) { animation-delay: 30ms; } .page > :nth-child(3) { animation-delay: 60ms; } .page > :nth-child(4) { animation-delay: 90ms; }
+.page > :nth-child(5) { animation-delay: 120ms; } .page > :nth-child(6) { animation-delay: 150ms; } .page > :nth-child(7) { animation-delay: 180ms; }
+.page > :nth-child(8) { animation-delay: 210ms; } .page > :nth-child(9) { animation-delay: 240ms; } .page > :nth-child(n + 10) { animation-delay: 270ms; }
+html.splash .page > * { animation-delay: calc(1150ms + var(--stagger, 0ms)); }
+html.splash .page > :nth-child(2) { --stagger: 50ms; } html.splash .page > :nth-child(3) { --stagger: 100ms; } html.splash .page > :nth-child(4) { --stagger: 150ms; }
+html.splash .page > :nth-child(5) { --stagger: 200ms; } html.splash .page > :nth-child(6) { --stagger: 250ms; } html.splash .page > :nth-child(n + 7) { --stagger: 300ms; }
+@media (prefers-reduced-motion: reduce) { .page > *, html.splash #splash, .splash-mark span, .splash-word { animation: none !important; } html.splash #splash { display: none; } }
+
+/* ---------- friends on Home ---------- */
+.friends { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; margin: 0 -2px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.friends::-webkit-scrollbar { display: none; }
+.friend { flex: 0 0 116px; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 10px 10px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.friend.due { border-color: color-mix(in srgb, var(--h-people) 45%, transparent); background: color-mix(in srgb, var(--h-people) 6%, var(--surface)); }
+.friend-top { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; color: var(--text); min-width: 0; }
+.friend-top .avatar { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; margin-bottom: 4px; }
+.friend-top b { font-weight: 500; max-width: 100%; }
+.friend.due .friend-top .small { color: var(--h-people); }
+.friend-flag { font-size: 10px; color: var(--h-people); background: color-mix(in srgb, var(--h-people) 13%, transparent); border-radius: 8px; padding: 1px 6px; margin-top: 2px; }
+.friend-actions { display: flex; gap: 6px; justify-content: center; }
+.friend-actions form { display: contents; }
+.friend-call { flex: 1; height: 32px; border-radius: 10px; border: 0; background: color-mix(in srgb, var(--h-people) 14%, transparent); color: var(--h-people); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; cursor: pointer; }
+.friend-call:active { transform: scale(0.92); }
+.friend-call.off { opacity: 0.5; }
+.hue-people.ti, i.hue-people { color: var(--h-people); }
+.task-meta .who { color: var(--h-people); }

@@ -1,11 +1,11 @@
 import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { daysBetween, nowHourMinute, prettyDate, relLabel, todayISO } from '@/lib/dates'
-import { agendaFor, giftsToOrder, habitActiveToday, habitCount, habitStreak, logStatus, reachOut, topThree, upcomingEvents } from '@/lib/logic'
-import { HabitButton, Icon, SectionTitle, TaskRow } from '@/components/ui'
+import { agendaFor, giftsToOrder, habitActiveToday, habitCount, habitStreak, logStatus, topThree, upcomingEvents } from '@/lib/logic'
+import { HabitButton, Icon, SectionTitle, TaskRow, initials } from '@/components/ui'
 import MoodCheckin from '@/components/MoodCheckin'
 import { MOODS } from '@/lib/mood'
-import { loadDemoData } from './actions'
+import { loadDemoData, talkedToday } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,8 +21,6 @@ export default async function Home() {
   const { top, moreToday } = topThree(db, today)
   const habits = db.habits.filter((h) => habitActiveToday(db, h, today))
   const gifts = giftsToOrder(db, today)
-  const owe = db.people.filter((p) => p.oweUpdate)
-  const reach = reachOut(db, today)
   const waiting = db.tasks.filter((t) => t.status === 'waiting')
   const nextCal = agendaFor(db, today, today).filter((a) => a.type === 'cal')
   const soon = upcomingEvents(db, today, 14).filter((u) => !gifts.some((g) => g.event.id === u.event.id))
@@ -96,15 +94,15 @@ export default async function Home() {
             <nav className="shortcuts" aria-label="Shortcuts">
               {(
                 [
-                  ['/plan?view=tasks', 'list-check', 'Tasks', open.length],
-                  ['/plan?view=tasks&f=starred', 'star', 'Starred', starred],
-                  ['/plan?view=tasks&f=groups', 'folders', 'Groups', null],
-                  ['/trips', 'plane', 'Trips', null],
-                  ['/food', 'tools-kitchen-2', 'Food', null],
-                  ['/mood', 'mood-smile', 'Mood', null],
+                  ['/plan?view=tasks', 'list-check', 'Tasks', open.length, 'task'],
+                  ['/plan?view=habits', 'repeat', 'Habits', null, 'habit'],
+                  ['/people', 'users', 'Friends', null, 'people'],
+                  ['/trips', 'plane', 'Trips', null, 'trip'],
+                  ['/food', 'tools-kitchen-2', 'Food', null, 'food'],
+                  ['/mood', 'mood-smile', 'Mood', null, 'mood'],
                 ] as const
-              ).map(([href, icon, label, n]) => (
-                <Link key={href} href={href} className="shortcut">
+              ).map(([href, icon, label, n, hue]) => (
+                <Link key={href} href={href} className={`shortcut hue-${hue}`}>
                   <i className={`ti ti-${icon}`} aria-hidden="true" />
                   <span>{label}</span>
                   {n ? <em>{n}</em> : null}
@@ -171,7 +169,7 @@ export default async function Home() {
 
       {show('top') && (
         <>
-          <SectionTitle href="/plan?view=tasks" count={moreToday ? `+${moreToday} more` : undefined}>
+          <SectionTitle hue="task" href="/plan?view=tasks" count={moreToday ? `+${moreToday} more` : undefined}>
             Today&apos;s top 3
           </SectionTitle>
           <div className="list">
@@ -182,7 +180,7 @@ export default async function Home() {
 
       {show('mood') && !isEmpty && (
         <>
-          <SectionTitle href="/mood">Mood</SectionTitle>
+          <SectionTitle hue="mood" href="/mood">Mood</SectionTitle>
           <div className="card pad">
             {moodToday ? (
               <Link href="/mood" className="row">
@@ -225,7 +223,7 @@ export default async function Home() {
 
       {show('habits') && habits.length > 0 && (
         <>
-          <SectionTitle href="/plan?view=habits" count={`${habits.filter((h) => logStatus(db, h.id, today) === 'done').length} of ${habits.length}`}>
+          <SectionTitle hue="habit" href="/plan?view=habits" count={`${habits.filter((h) => logStatus(db, h.id, today) === 'done').length} of ${habits.length}`}>
             Habits today
           </SectionTitle>
           <div className="card pad">
@@ -238,25 +236,73 @@ export default async function Home() {
         </>
       )}
 
-      {show('gifts') && gifts.length > 0 && (
-        <>
-          <SectionTitle>Order by</SectionTitle>
-          <div className="list">
-            {gifts.map((u) => (
-              <Link key={u.event.id} href={u.person ? `/people/${u.person.id}` : '/plan'} className="item bar people">
-                <Icon name="gift" />
-                <div className="title">
-                  <div className="truncate">{u.event.gift ? u.event.gift.idea : 'Pick a gift'}</div>
-                  <div className="small muted">
-                    {u.event.title} · {relLabel(u.on, today)}
+      {show('friends') && show('gifts') && db.people.length > 0 && (() => {
+        const rows = db.people
+          .map((p) => ({ p, days: p.lastTalked ? daysBetween(p.lastTalked, today) : null }))
+          .map((x) => ({ ...x, overdue: x.p.contactGoalDays ? (x.days ?? 999) - x.p.contactGoalDays : -999 }))
+          .sort((a, b) => Number(Boolean(b.p.oweUpdate)) - Number(Boolean(a.p.oweUpdate)) || b.overdue - a.overdue || (b.days ?? 9999) - (a.days ?? 9999))
+          .slice(0, 12)
+        const friendTasks = db.tasks
+          .filter((t) => t.status !== 'done' && t.personId)
+          .sort((a, b) => (a.due || a.planned || '9999').localeCompare(b.due || b.planned || '9999'))
+          .slice(0, 6)
+        const name = (id?: string) => db.people.find((x) => x.id === id)?.name.split(' ')[0]
+        return (
+          <>
+            <SectionTitle hue="people" href="/people">
+              Friends
+            </SectionTitle>
+            <div className="friends" data-no-swipe>
+              {rows.map(({ p, days, overdue }) => (
+                <div key={p.id} className={`friend ${overdue >= 0 ? 'due' : ''}`}>
+                  <Link href={`/people/${p.id}`} className="friend-top">
+                    <span className="avatar">{initials(p.name)}</span>
+                    <b className="truncate">{p.name.split(' ')[0]}</b>
+                    <span className="small muted">{days === null ? 'never called' : days === 0 ? 'today' : `${days}d ago`}</span>
+                    {p.oweUpdate && <span className="friend-flag">owe update</span>}
+                  </Link>
+                  <div className="friend-actions">
+                    {p.phone ? (
+                      <a href={`tel:${p.phone.replace(/[^+\d]/g, '')}`} className="friend-call" aria-label={`Call ${p.name}`}>
+                        <Icon name="phone" />
+                      </a>
+                    ) : (
+                      <Link href={`/people/${p.id}`} className="friend-call off" aria-label={`Add a number for ${p.name}`}>
+                        <Icon name="phone-plus" />
+                      </Link>
+                    )}
+                    <form action={talkedToday}>
+                      <input type="hidden" name="id" value={p.id} />
+                      <button className="friend-call" aria-label={`Talked to ${p.name} today`}>
+                        <Icon name="check" />
+                      </button>
+                    </form>
                   </div>
                 </div>
-                <span className={`tag ${u.daysToOrder < 0 ? 'danger' : 'warn'}`}>{u.daysToOrder < 0 ? 'Late' : relLabel(u.orderBy, today)}</span>
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
+              ))}
+            </div>
+            {(friendTasks.length > 0 || gifts.length > 0) && (
+              <div className="list" style={{ marginTop: 10 }}>
+                {gifts.map((u) => (
+                  <Link key={u.event.id} href={u.person ? `/people/${u.person.id}` : '/plan'} className="item">
+                    <Icon name="gift" className="hue-people" />
+                    <div className="title">
+                      <div className="truncate">{u.event.gift ? u.event.gift.idea : 'Pick a gift'}</div>
+                      <div className="small muted truncate">
+                        {u.event.title} · {relLabel(u.on, today)}
+                      </div>
+                    </div>
+                    <span className={`tag ${u.daysToOrder < 0 ? 'danger' : 'warn'}`}>{u.daysToOrder < 0 ? 'Late' : `Order ${relLabel(u.orderBy, today).toLowerCase()}`}</span>
+                  </Link>
+                ))}
+                {friendTasks.map((t) => (
+                  <TaskRow key={t.id} task={t} today={today} who={name(t.personId)} />
+                ))}
+              </div>
+            )}
+          </>
+        )
+      })()}
 
       {soon.length > 0 && (
         <>
@@ -273,30 +319,9 @@ export default async function Home() {
         </>
       )}
 
-      {show('people') && (owe.length > 0 || reach.length > 0) && (
-        <>
-          <SectionTitle href="/people">You owe an update</SectionTitle>
-          <div className="chips">
-            {owe.map((p) => (
-              <Link key={p.id} href={`/people/${p.id}`} className="chip" title={p.oweUpdate!.text}>
-                {p.name}
-                {daysBetween(p.oweUpdate!.since, today) > 0 ? ` · ${daysBetween(p.oweUpdate!.since, today)}d` : ''}
-              </Link>
-            ))}
-            {reach
-              .filter((r) => !owe.includes(r.person))
-              .map((r) => (
-                <Link key={r.person.id} href={`/people/${r.person.id}`} className="chip">
-                  <Icon name="phone" /> {r.person.name} · {r.days >= 999 ? 'never' : `${r.days}d`}
-                </Link>
-              ))}
-          </div>
-        </>
-      )}
-
       {show('waiting') && waiting.length > 0 && (
         <>
-          <SectionTitle href="/plan?view=tasks&f=waiting" count={waiting.length}>
+          <SectionTitle hue="task" href="/plan?view=tasks&f=waiting" count={waiting.length}>
             Waiting on
           </SectionTitle>
           <div className="list">

@@ -4,8 +4,7 @@ export const HOME_SECTIONS = [
   ['mood', 'Mood check-in'],
   ['habits', 'Habits today'],
   ['agenda', 'Coming up today'],
-  ['gifts', 'Gifts to order'],
-  ['people', 'People to reach out to'],
+  ['friends', 'Friends'],
   ['trip', 'Next trip'],
   ['waiting', 'Waiting on'],
 ] as const
