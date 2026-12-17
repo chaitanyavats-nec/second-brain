@@ -1,3 +1,4 @@
+import BulletText from '@/components/BulletText'
 import Link from 'next/link'
 import { SaveButton } from '@/components/TaskControls'
 import { notFound } from 'next/navigation'
@@ -180,7 +181,7 @@ export default async function PersonPage({ params }: { params: Promise<{ id: str
         <form action={addPersonLink} className="item inline-add">
           <input type="hidden" name="id" value={p.id} />
           <Icon name="plus" className="faint" />
-          <input type="text" name="url" placeholder="instagram.com/…, wishlist, LinkedIn" required aria-label="Link" inputMode="url" />
+          <BulletText name="url" rows={1} placeholder="Links, one per line" required aria-label="Links" inputMode="url" />
           <input type="text" name="label" placeholder="Label" aria-label="Label" className="inline-label" />
           <SaveButton className="btn small primary" savedText="Added">Add</SaveButton>
         </form>

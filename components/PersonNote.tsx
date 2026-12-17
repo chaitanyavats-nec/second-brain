@@ -1,5 +1,6 @@
 'use client'
 
+import BulletText from '@/components/BulletText'
 import { useState, useTransition } from 'react'
 import { NOTE_CATEGORIES } from '@/lib/personmd'
 import { NoteDraft, previewPersonNote, savePersonNotes } from '@/app/actions'
@@ -54,12 +55,12 @@ export default function PersonNote({ personId, name }: { personId: string; name:
         <i className="ti ti-notes" aria-hidden="true" />
         <b className="grow">Quick note about {name.split(' ')[0]}</b>
       </div>
-      <textarea
+      <BulletText
         value={text}
         rows={3}
-        placeholder="hates coriander, obsessed with matcha lately, wants a film camera"
-        onChange={(e) => {
-          setText(e.target.value)
+        placeholder="One thing per line. Enter starts the next."
+        onValue={(v) => {
+          setText(v)
           setDrafts(null)
           setError('')
         }}

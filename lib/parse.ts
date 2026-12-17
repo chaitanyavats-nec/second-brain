@@ -112,7 +112,19 @@ export function classifyNote(clause: string): { section: string; text: string } 
   return { section, text }
 }
 
+/** One entry per line, with any bullet or dash at the start removed. */
+export function splitLines(text: string): string[] {
+  return text
+    .split(/\n+/)
+    .map((l) => l.replace(/^\s*[•\-*]\s*/, '').trim())
+    .filter(Boolean)
+}
+
 export function splitClauses(text: string): string[] {
+  return splitLines(text).flatMap((line) => clausesOf(line))
+}
+
+function clausesOf(text: string): string[] {
   return text
     .split(/[,;]|\s+and\s+(?=(?:she|he|they|likes?|loves?|hates?|wants?|is|into|obsessed|prefers?|dislikes?|can'?t)\b)|\.\s+/i)
     .map((s) => s.trim())

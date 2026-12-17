@@ -1,3 +1,4 @@
+import BulletText from '@/components/BulletText'
 import Link from 'next/link'
 import { loadDb } from '@/lib/db'
 import { addDays, daysBetween, monthKey, prettyDate, relLabel, startOfWeek, todayISO, weekdayShort } from '@/lib/dates'
@@ -359,7 +360,7 @@ function Tasks({ db, today, filter }: { db: DB; today: string; filter: string })
           </label>
           <label className="field full">
             Links, one per line
-            <textarea name="links" rows={2} inputMode="url" placeholder="Optional" />
+            <BulletText name="links" rows={2} inputMode="url" placeholder="One link per line" />
           </label>
           <SaveButton className="btn primary full" savedText="Task added">Add task</SaveButton>
         </form>

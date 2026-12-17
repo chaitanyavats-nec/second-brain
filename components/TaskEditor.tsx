@@ -1,5 +1,6 @@
 'use client'
 
+import BulletText from '@/components/BulletText'
 import { useEffect, useState, useTransition } from 'react'
 import { createPortal } from 'react-dom'
 import { deleteTaskById, getTaskForEdit, restoreTask, saveTaskSheet } from '@/app/actions'
@@ -112,7 +113,7 @@ function TaskSheet({ id, onClose }: { id: string; onClose: () => void }) {
             </label>
             <label className="field full">
               Links, one per line
-              <textarea name="links" defaultValue={taskLinks(t).join('\n')} rows={2} inputMode="url" placeholder="Optional" />
+              <BulletText name="links" defaultValue={taskLinks(t).join('\n')} rows={2} inputMode="url" placeholder="One link per line" />
             </label>
             <div className="field full">
               Notes

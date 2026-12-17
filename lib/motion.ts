@@ -36,13 +36,16 @@ export async function completeTask(row: HTMLElement) {
   await settled(
     item.animate(
       [
-        { transform: 'translateX(0)', opacity: 1 },
-        { transform: 'translateX(8%)', opacity: 1, offset: 0.25 },
-        { transform: 'translateX(110%)', opacity: 0 },
+        // wind up: pull back and squash a little, hold, then spring out to the right
+        { transform: 'translateX(0) scaleX(1)', opacity: 1, easing: 'cubic-bezier(0.33, 0, 0.2, 1)' },
+        { transform: 'translateX(-9%) scaleX(0.97)', opacity: 1, offset: 0.42, easing: 'linear' },
+        { transform: 'translateX(-9%) scaleX(0.97)', opacity: 1, offset: 0.5, easing: 'cubic-bezier(0.5, 1.6, 0.6, 1)' },
+        { transform: 'translateX(18%) scaleX(1.02)', opacity: 1, offset: 0.66, easing: 'cubic-bezier(0.55, 0, 0.9, 0.4)' },
+        { transform: 'translateX(115%) scaleX(1)', opacity: 0 },
       ],
-      { duration: 380, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'forwards' },
+      { duration: 620, fill: 'forwards' },
     ),
-    380,
+    620,
   )
   await collapse(row, 220)
 }

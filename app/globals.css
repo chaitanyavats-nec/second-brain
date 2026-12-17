@@ -840,3 +840,10 @@ html.splash .page > :nth-child(5) { --stagger: 200ms; } html.splash .page > :nth
 .friend-call.off { opacity: 0.5; }
 .hue-people.ti, i.hue-people { color: var(--h-people); }
 .task-meta .who { color: var(--h-people); }
+
+/* ---------- one entry per line ---------- */
+.bullet-text { line-height: 1.6; field-sizing: content; min-height: 2.6em; resize: none; }
+.inline-add .bullet-text { flex: 1; min-width: 0; border: none; background: transparent; box-shadow: none; padding: 6px 0; min-height: 0; }
+.inline-add .bullet-text:focus { box-shadow: none; }
+.inline-add { align-items: flex-start; }
+.inline-add > i, .inline-add .btn { margin-top: 4px; }

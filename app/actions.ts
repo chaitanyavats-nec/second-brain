@@ -9,7 +9,7 @@ import { HOME_SECTIONS } from '@/lib/home'
 import { GiftStage, HabitTarget, ParsedItem, PushSub, Task, taskGroupIds } from '@/lib/types'
 import { groupOptions, personOptions } from '@/lib/options'
 import { aiEnabled, askBrain, parseCapture, suggestGifts } from '@/lib/ai'
-import { classifyNote, splitClauses } from '@/lib/parse'
+import { classifyNote, splitClauses, splitLines } from '@/lib/parse'
 import { markGifted, normalizeMd, sectionBullets, unboughtWishes, giftsGiven } from '@/lib/personmd'
 import { addPersonNote, applyItems, createPerson, findPersonByName, personMeta, saveVersion, STEP_TEMPLATES, syncEventSteps } from '@/lib/logic'
 import { COOKIE, sessionToken } from '@/lib/auth'
@@ -32,7 +32,7 @@ function cleanUrl(v: string): string | undefined {
 
 function parseLinks(f: FormData): string[] | undefined {
   const raw = [s(f, 'links'), s(f, 'link')].join('\n')
-  const out = [...new Set(raw.split(/[\n,\s]+/).map((x) => cleanUrl(x)).filter(Boolean) as string[])]
+  const out = [...new Set(raw.split(/[\n,\s]+/).map((x) => cleanUrl(x.replace(/^[•\-*]+/, ''))).filter(Boolean) as string[])]
   return out.length ? out : undefined
 }
 
@@ -427,9 +427,15 @@ export async function previewPersonNote(personId: string, text: string, section:
   if (!p || !text.trim()) return []
   const forced = section && section !== 'Auto' ? section : undefined
   if (aiEnabled) {
-    const { items, by } = await parseCapture(`Notes about ${p.name}: ${text}`, db.people, forced)
-    const notes = items.filter((i): i is Extract<ParsedItem, { kind: 'person_note' }> => i.kind === 'person_note')
-    if (by === 'ai' && notes.length) return notes.map((n) => ({ section: forced || n.section, text: n.text }))
+    // each line is its own entry, so classify them one by one
+    const per = await Promise.all(
+      splitLines(text).map(async (line) => {
+        const { items, by } = await parseCapture(`Notes about ${p.name}: ${line}`, db.people, forced)
+        const notes = items.filter((i): i is Extract<ParsedItem, { kind: 'person_note' }> => i.kind === 'person_note')
+        return by === 'ai' && notes.length ? notes.map((n) => ({ section: forced || n.section, text: n.text })) : null
+      }),
+    )
+    if (per.every(Boolean)) return per.flat() as NoteDraft[]
   }
   return splitClauses(text).map((c) => {
     const n = classifyNote(c)
@@ -699,20 +705,27 @@ export async function removeFromList(form: FormData) {
 
 export async function addPersonLink(form: FormData) {
   const id = s(form, 'id')
-  const url = cleanUrl(s(form, 'url'))
-  if (!url) return
+  // one link per line; a label only makes sense for a single link
+  const urls = splitLines(s(form, 'url'))
+    .map((u) => cleanUrl(u))
+    .filter((u): u is string => Boolean(u))
+  if (!urls.length) return
+  const given = urls.length === 1 ? s(form, 'label') : ''
   await mutate((db) => {
     const p = db.people.find((x) => x.id === id)
     if (!p) return
-    let label = s(form, 'label')
-    if (!label) {
-      try {
-        label = new URL(url).hostname.replace(/^www\./, '')
-      } catch {
-        label = url
+    const add = urls.map((url) => {
+      let label = given
+      if (!label) {
+        try {
+          label = new URL(url).hostname.replace(/^www\./, '')
+        } catch {
+          label = url
+        }
       }
-    }
-    p.links = [...(p.links || []), { id: newId('l_'), label, url }]
+      return { id: newId('l_'), label, url }
+    })
+    p.links = [...(p.links || []), ...add]
   })
   refresh()
 }

@@ -1,3 +1,4 @@
+import BulletText from '@/components/BulletText'
 import Link from 'next/link'
 import { SaveButton } from '@/components/TaskControls'
 import EventFields from '@/components/EventFields'
@@ -120,7 +121,7 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
         </label>
         <label className="field full">
           What you learned
-          <textarea name="text" required rows={3} placeholder="Hates coriander, starting a new job in March" autoFocus />
+          <BulletText name="text" required rows={3} placeholder="One thing per line. Enter starts the next." autoFocus />
         </label>
         <label className="row small full">
           <input type="checkbox" name="talked" /> We talked today
@@ -165,7 +166,7 @@ function TypedForm({ type, db, today, person }: { type: QType; db: DB; today: st
         {!reminder && (
           <label className="field full">
             Links, one per line
-            <textarea name="links" rows={2} inputMode="url" placeholder="Optional" />
+            <BulletText name="links" rows={2} inputMode="url" placeholder="One link per line" />
           </label>
         )}
         <div className="field full">
